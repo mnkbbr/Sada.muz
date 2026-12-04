@@ -1,39 +1,251 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="stylesheet" href="styles.css" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tauri App</title>
-    <script type="module" src="/main.js" defer></script>
-  </head>
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sada.muz</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- Подключаем иконки для меню (используем простые SVG прямо в коде) -->
+</head>
+<body>
 
-  <body>
-    <main class="container">
-      <h1>Welcome to Tauri</h1>
+    <div class="app-container">
+        <!-- БОКОВОЕ МЕНЮ -->
+        <aside class="sidebar">
+            <a href="#" class="logo">Sada<span>.muz</span></a>
+            <ul class="nav-links">
+                <!-- data-target указывает, какой экран показывать -->
+                <li class="active" data-target="search-tab">🔍 Поиск</li>
+                <li data-target="library-tab">📁 Моя музыка</li>
+                <li data-target="downloads-tab">⬇️ Загрузки</li>
+                <li data-target="settings-tab">⚙️ Настройки</li>
+            </ul>
+        </aside>
 
-      <div class="row">
-        <a href="https://tauri.app" target="_blank">
-          <img src="/assets/tauri.svg" class="logo tauri" alt="Tauri logo" />
-        </a>
-        <a
-          href="https://developer.mozilla.org/en-US/docs/Web/JavaScript"
-          target="_blank"
-        >
-          <img
-            src="/assets/javascript.svg"
-            class="logo vanilla"
-            alt="JavaScript logo"
-          />
-        </a>
-      </div>
-      <p>Click on the Tauri logo to learn more about the framework</p>
+        <!-- РАБОЧАЯ ОБЛАСТЬ -->
+        <main class="main-content">
+            
+            <!-- ЭКРАН 1: ПОИСК -->
 
-      <form class="row" id="greet-form">
-        <input id="greet-input" placeholder="Enter a name..." />
-        <button type="submit">Greet</button>
-      </form>
-      <p id="greet-msg"></p>
-    </main>
-  </body>
+        <section id="search-tab" class="tab-content active">
+            <h1>Поиск <span>музыки</span></h1>
+            <input type="text" class="search-bar" placeholder="Введите название трека или исполнителя...">
+            
+            <!-- Список треков (пока статичный для примера) -->
+            <div class="track-list">
+                
+            <!-- Трек 1 (с картинкой) -->
+            <div class="track-item" data-id="1">
+                <div class="playing-indicator" id="indicator-1">
+                    <span></span><span></span><span></span>
+                </div>
+            <!-- ВОТ ТУТ МЕНЯЕШЬ КАРТИНКУ -->
+                <div class="track-item-cover">
+                    <img src="https://upload.wikimedia.org/wikipedia/en/2/2a/Linkin_Park_-_In_the_End.jpg" alt="Cover">
+                </div>
+                <div class="track-item-info">
+                    <h4>In the End</h4>
+                    <p>Linkin Park</p>
+                </div>
+                <div class="track-item-duration">3:36</div>
+            </div>
+            
+                <!-- Трек 2 -->
+                <div class="track-item" data-id="2">
+                    <div class="playing-indicator" id="indicator-2">
+                        <span></span><span></span><span></span>
+                    </div>
+                    <div class="track-item-cover">🎸</div>
+                    <div class="track-item-info">
+                        <h4>Numb</h4>
+                        <p>Linkin Park</p>
+                    </div>
+                    <div class="track-item-duration">3:05</div>
+                </div>
+            
+                <!-- Трек 3 -->
+                <div class="track-item" data-id="3">
+                    <div class="playing-indicator" id="indicator-3">
+                        <span></span><span></span><span></span>
+                    </div>
+                    <div class="track-item-cover">🎹</div>
+                    <div class="track-item-info">
+                        <h4>Faint</h4>
+                        <p>Linkin Park</p>
+                    </div>
+                    <div class="track-item-duration">2:42</div>
+                </div>
+            
+            </div>
+        </section>
+
+            <!-- ЭКРАН 2: МОЯ МУЗЫКА -->
+
+    <section id="library-tab" class="tab-content">
+            <h1>Моя <span>музыка</span></h1>
+    
+        <div class="library-grid">
+            <!-- Карточка 1 -->
+            <div class="library-card">
+                <div class="library-cover">
+                    <!-- Сюда тоже вставляются картинки -->
+                    <img src="https://upload.wikimedia.org/wikipedia/en/2/2a/Linkin_Park_-_In_the_End.jpg" alt="Cover">
+                </div>
+                <h4>In the End</h4>
+                <p>Linkin Park</p>
+            </div>
+        
+                <!-- Карточка 2 (Заглушка) -->
+            <div class="library-card">
+                <div class="library-cover">🎵</div>
+                <h4>Numb</h4>
+                <p>Linkin Park</p>
+            </div>
+
+                <!-- Карточка 3 (Заглушка) -->
+            <div class="library-card">
+                <div class="library-cover">🎸</div>
+                <h4>Faint</h4>
+                <p>Linkin Park</p>
+            </div>
+        </div>
+    </section>
+            
+                        <!-- ЭКРАН 3: ЗАГРУЗКИ -->
+            <section id="downloads-tab" class="tab-content">
+                <h1>Активные <span>загрузки</span></h1>
+                
+                <div class="download-list">
+                    <!-- Загрузка 1 (в процессе) -->
+                    <div class="download-item">
+                        <div class="track-item-cover">💾</div>
+                        <div class="download-info">
+                            <h4>In the End — Linkin Park</h4>
+                            <div class="download-progress-wrapper">
+                                <div class="download-bar-bg">
+                                    <!-- Здесь меняется width: от 0% до 100% -->
+                                    <div class="download-bar-fill" style="width: 45%;"></div>
+                                </div>
+                                <span class="download-percent">45%</span>
+                            </div>
+                        </div>
+                    </div>
+                
+                    <!-- Загрузка 2 (завершена) -->
+                    <div class="download-item completed">
+                        <div class="track-item-cover">✅</div>
+                        <div class="download-info">
+                            <h4>Numb — Linkin Park</h4>
+                            <div class="download-progress-wrapper">
+                                <div class="download-bar-bg">
+                                    <div class="download-bar-fill" style="width: 100%;"></div>
+                                </div>
+                                <span class="download-percent">Готово</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            
+            <!-- ЭКРАН 4: НАСТРОЙКИ -->
+            <section id="settings-tab" class="tab-content">
+                <h1>Настройки <span>приложения</span></h1>
+                
+                <div class="settings-container">
+                    <!-- Группа 1: Файлы -->
+                    <div class="settings-group">
+                        <h3>Файлы и библиотека</h3>
+                        
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <h4>Папка для музыки</h4>
+                                <p>Сюда будут скачиваться треки</p>
+                            </div>
+                            <!-- При нажатии на этот input в будущем будет открываться системное окно выбора папки -->
+                            <input type="text" class="path-input" value="C:\Users\Music\Sada.muz" readonly>
+                        </div>
+                    </div>
+                
+                    <!-- Группа 2: Внешний вид и звук -->
+                    <div class="settings-group">
+                        <h3>Интерфейс и звук</h3>
+                        
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <h4>Аппаратное ускорение</h4>
+                                <p>Использовать ресурсы видеокарты для интерфейса</p>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <h4>Нормализация громкости</h4>
+                                <p>Выравнивать громкость всех треков</p>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- НИЖНЯЯ ПАНЕЛЬ ПЛЕЕРА -->
+    <footer class="player-bar">
+        
+        <!-- Информация о треке -->
+        <div class="player-track-info">
+            <div class="track-cover-placeholder">🎵</div>
+            <div class="track-details">
+                <h4>Название трека</h4>
+                <p>Исполнитель</p>
+            </div>
+        </div>
+
+        <!-- Кнопки управления -->
+        <div class="player-controls">
+            <div class="controls-buttons">
+                <button class="control-btn">⏮</button>
+                <button class="control-btn play-btn" id="main-play-btn">
+        <!-- Иконка Play (треугольник) -->
+                    <svg viewBox="0 0 24 24" id="play-icon">
+                        <path d="M8 5v14l11-7z"/>
+                    </svg>
+        <!-- Иконка Pause (две полоски) скрыта по умолчанию -->
+                    <svg viewBox="0 0 24 24" id="pause-icon" style="display: none;">
+                        <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+                    </svg>
+                </button>
+                <button class="control-btn">⏭</button>
+            </div>
+            
+            <div class="progress-container">
+                <span>0:00</span>
+                <div class="progress-bar-bg">
+                    <div class="progress-bar-fill"></div>
+                </div>
+                <span>3:45</span>
+            </div>
+        </div>
+
+        <!-- Громкость -->
+        <div class="player-extra">
+            <button class="control-btn">🔊</button>
+            <div class="volume-bar">
+                <div class="volume-fill"></div>
+            </div>
+        </div>
+
+    </footer>
+
+    <script src="script.js"></script>
+</body>
 </html>
