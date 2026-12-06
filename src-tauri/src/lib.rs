@@ -1,28 +1,100 @@
+mod providers;
+
+use crossbeam_channel::{unbounded, Sender};
+use rodio::{Decoder, OutputStream, Sink};
+use std::io::Cursor;
+
+// Команды для аудио-потока
+enum AudioCommand {
+    Play(Vec<u8>),
+    Pause,
+    Resume,
+}
+
+// Состояние, которое можно хранить в Tauri (только канал, он Send)
+struct AppState {
+    audio_tx: Sender<AudioCommand>,
+}
+
+// Команда поиска (не трогаем)
 #[tauri::command]
-fn play_audio(url: String) {
-    println!("Rust: Получена команда играть аудио по ссылке: {}", url);
-    // Тут будет логика воспроизведения
+async fn search_audius(query: String) -> Result<Vec<serde_json::Value>, String> {
+    providers::audius::search_tracks(&query).await
+}
+
+// Команда воспроизведения (отправляет данные в поток)
+#[tauri::command]
+async fn play_audius_track(track_id: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let stream_url = providers::audius::get_stream_url(&track_id).await?;
+    let client = reqwest::Client::new();
+    let bytes = client.get(&stream_url).send().await
+        .map_err(|e| e.to_string())?
+        .bytes().await
+        .map_err(|e| e.to_string())?
+        .to_vec();
+
+    // Отправляем байты в аудио-поток
+    state.audio_tx.send(AudioCommand::Play(bytes))
+        .map_err(|e| format!("Ошибка отправки в аудио-поток: {}", e))?;
+
+    Ok("Играет Audius трек".to_string())
 }
 
 #[tauri::command]
-fn pause_audio() {
-    println!("Rust: Пауза");
+fn pause_audio(state: tauri::State<AppState>) -> Result<(), String> {
+    state.audio_tx.send(AudioCommand::Pause).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]
-fn play_local_file(path: String) {
-    println!("Rust: Играем локальный файл: {}", path);
+fn resume_audio(state: tauri::State<AppState>) -> Result<(), String> {
+    state.audio_tx.send(AudioCommand::Resume).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// Поток, который владеет rodio и слушает команды
+fn spawn_audio_thread() -> Sender<AudioCommand> {
+    let (tx, rx) = unbounded::<AudioCommand>();
+
+    std::thread::spawn(move || {
+        // Всё, что связано с rodio, живёт ТОЛЬКО в этом потоке
+        let (_stream, stream_handle) = OutputStream::try_default()
+            .expect("Не удалось открыть аудио-устройство");
+        let sink = Sink::try_new(&stream_handle)
+            .expect("Не удалось создать Sink");
+
+        loop {
+            match rx.recv() {
+                Ok(AudioCommand::Play(bytes)) => {
+                    sink.stop(); // Останавливаем предыдущий
+                    let cursor = Cursor::new(bytes);
+                    if let Ok(source) = Decoder::new(cursor) {
+                        sink.append(source);
+                        sink.play();
+                    }
+                }
+                Ok(AudioCommand::Pause) => sink.pause(),
+                Ok(AudioCommand::Resume) => sink.play(),
+                Err(_) => break, // Канал закрыт, выходим
+            }
+        }
+    });
+
+    tx
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let audio_tx = spawn_audio_thread();
+
     tauri::Builder::default()
+        .manage(AppState { audio_tx })
         .plugin(tauri_plugin_opener::init())
-        // Регистрируем все наши команды
         .invoke_handler(tauri::generate_handler![
-            play_audio, 
-            pause_audio, 
-            play_local_file
+            search_audius,
+            play_audius_track,
+            pause_audio,
+            resume_audio
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

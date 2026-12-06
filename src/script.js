@@ -1,7 +1,16 @@
 document.addEventListener('DOMContentLoaded', () => {
     
+        // Обработчик поиска (с задержкой, чтобы не спамить API)
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) {
+        let timeout;
+        searchInput.addEventListener('input', (e) => {
+            clearTimeout(timeout);
+            timeout = setTimeout(() => window.performSearch(e.target.value), 500);
+        });
+    }
+    
     // Подключаем API Tauri
-    // window.__TAURI__ доступен, если в tauri.conf.json включен withGlobalTauri
     const invoke = window.__TAURI__?.core?.invoke;
 
     // ==========================================
@@ -33,7 +42,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const playerCover = document.querySelector('.track-cover-placeholder');
 
     let isPlaying = false;
-    let currentTrackUrl = ""; 
+    let currentTrackSource = ""; // Теперь тут храним ID трека Audius
 
     function updatePlayButton() {
         if (isPlaying) {
@@ -47,23 +56,24 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // Кнопка Play/Pause
+    // Кнопка Play/Pause (Главная внизу)
     mainPlayBtn.addEventListener('click', () => {
-        // Если ссылки нет, ничего не делаем
-        if (!currentTrackUrl) return; 
+        if (!currentTrackSource) return; 
         
         isPlaying = !isPlaying;
         updatePlayButton();
 
-        // Вызов Rust для паузы/воспроизведения
         if (invoke) {
-            const command = isPlaying ? 'play_audio' : 'pause_audio';
-            invoke(command).catch(err => console.error("Ошибка при " + command + ":", err));
+            if (isPlaying) {
+                invoke('resume_audio').catch(err => console.error("Ошибка resume:", err));
+            } else {
+                invoke('pause_audio').catch(err => console.error("Ошибка pause:", err));
+            }
         }
     });
 
     // ==========================================
-    // 3. ДИНАМИЧЕСКИЙ РЕНДЕР СПИСКА ПОИСКА
+    // 3. ПОИСК И РЕНДЕР РЕЗУЛЬТАТОВ
     // ==========================================
     window.renderSearchResults = function(tracks) {
         const listContainer = document.querySelector('.track-list');
@@ -71,7 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         tracks.forEach(track => {
             const trackHTML = `
-                <div class="track-item" data-url="${track.stream_url}">
+                <div class="track-item" data-id="${track.stream_url}">
                     <div class="playing-indicator"><span></span><span></span><span></span></div>
                     <div class="track-item-cover">
                         ${track.cover_url ? `<img src="${track.cover_url}" alt="Cover">` : '🎵'}
@@ -80,7 +90,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <h4>${track.title}</h4>
                         <p>${track.artist}</p>
                     </div>
-                    <div class="track-item-duration">${track.duration}</div>
+                    <div class="track-item-duration">${track.duration || ''}</div>
                 </div>
             `;
             listContainer.insertAdjacentHTML('beforeend', trackHTML);
@@ -98,7 +108,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const artist = item.querySelector('p').innerText;
                 const imgElement = item.querySelector('.track-item-cover img');
                 
-                currentTrackUrl = item.getAttribute('data-url');
+                // Сохраняем ID трека, а не ссылку
+                currentTrackSource = item.getAttribute('data-id');
                 
                 playerTrackTitle.innerText = title;
                 playerTrackArtist.innerText = artist;
@@ -114,18 +125,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 isPlaying = true;
                 updatePlayButton();
 
-                // Вызов Rust для запуска трека из сети
+                // Вызов Rust для загрузки и воспроизведения трека Audius
                 if (invoke) {
-                    invoke('play_audio', { url: currentTrackUrl })
+                    invoke('play_audius_track', { trackId: currentTrackSource })
                         .then(response => console.log("Rust:", response))
-                        .catch(err => console.error("Ошибка запуска:", err));
+                        .catch(err => alert("Ошибка воспроизведения Audius: " + err));
                 }
             });
         });
     }
 
+    // Функция поиска (вызывается из HTML при вводе в строку поиска)
+    window.performSearch = async function(query) {
+        if (!invoke) return;
+        try {
+            console.log("Ищем:", query);
+            const results = await invoke('search_audius', { query: query });
+            window.renderSearchResults(results);
+        } catch (e) {
+            console.error("Ошибка поиска:", e);
+        }
+    };
+
     // ==========================================
-    // 4. ДИНАМИЧЕСКИЙ РЕНДЕР БИБЛИОТЕКИ
+    // 4. БИБЛИОТЕКА (ЛОКАЛЬНЫЕ ФАЙЛЫ)
     // ==========================================
     window.renderLibrary = function(localTracks) {
         const libraryGrid = document.querySelector('.library-grid');
@@ -155,7 +178,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const artist = card.querySelector('p').innerText;
                 const imgElement = card.querySelector('.library-cover img');
                 
-                currentTrackUrl = card.getAttribute('data-url');
+                const filePath = card.getAttribute('data-url');
 
                 playerTrackTitle.innerText = title;
                 playerTrackArtist.innerText = artist;
@@ -168,11 +191,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 isPlaying = true;
                 updatePlayButton();
                 
-                // Вызов Rust для запуска локального файла
+                // Для локальных файлов тоже можно использовать Rust (у нас уже есть play_local_file)
+                // Но для теста оставим логику, если ты ее допишешь
                 if (invoke) {
-                    invoke('play_local_file', { path: currentTrackUrl })
-                        .then(response => console.log("Rust:", response))
-                        .catch(err => console.error("Ошибка запуска локального файла:", err));
+                    invoke('play_local_file', { path: filePath })
+                        .then(res => console.log(res))
+                        .catch(err => console.error(err));
                 }
             });
         });
@@ -201,18 +225,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 6. ТЕСТОВЫЙ ЗАПУСК (ОСТАВЛЯЕМ ДЛЯ ПРОВЕРКИ)
+    // 6. ТЕСТОВЫЙ ЗАПУСК
     // ==========================================
-    // Этот блок имитирует ответ от Rust. Когда бэкенд будет готов,
-    // ты сможешь вызывать эти функции из Rust напрямую (через events).
     window.addEventListener('load', () => {
-        window.renderSearchResults([
-            { title: "In the End", artist: "Linkin Park", duration: "3:36", cover_url: "https://upload.wikimedia.org/wikipedia/en/2/2a/Linkin_Park_-_In_the_End.jpg", stream_url: "test_url_1" },
-            { title: "Numb", artist: "Linkin Park", duration: "3:05", cover_url: "", stream_url: "test_url_2" }
-        ]);
-        
-        window.renderLibrary([
-            { title: "In the End", artist: "Linkin Park", cover_url: "https://upload.wikimedia.org/wikipedia/en/2/2a/Linkin_Park_-_In_the_End.jpg", file_path: "C:/music/in_the_end.mp3" }
-        ]);
+        // Убрал тестовые треки, чтобы не мешали. 
+        // Как только ты введешь запрос в поиск, он сам всё подтянет.
+        console.log("Sada.muz Frontend loaded. Ready for search.");
     });
 });
