@@ -3350,6 +3350,7 @@ name = "sadamuz"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
+ "dirs",
  "reqwest 0.12.28",
  "rodio",
  "serde",

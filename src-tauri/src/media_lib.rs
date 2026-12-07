@@ -1,0 +1,85 @@
+use std::{fmt::format, fs::{self, create_dir_all}, path::{self, PathBuf}};
+use crate::settings::{Settings, load_settings, save_settings};
+
+#[tauri::command]
+pub fn set_multi_lib(path : PathBuf) -> Result<(), String> {
+    create_dir_all(&path).map_err(|er| return format!("cannot create this dir: {}", er.to_string()))?;
+    let mut cfg = load_settings();
+    cfg.media_lib_dir = path;
+    save_settings(&cfg)  
+}
+pub fn get_multi_lib() -> PathBuf {
+    let cfg = load_settings();
+    cfg.media_lib_dir
+}
+// return true if file already in media lib
+fn self_move_check(path : &PathBuf) -> bool {
+    let ml = load_settings().media_lib_dir;
+    if let Ok(abs_path) = fs::canonicalize(path) {
+        if abs_path.parent().unwrap() == ml {
+            return true;
+        }
+    }
+    false
+}
+fn create_unique_file(path :&PathBuf, dir :&PathBuf ) -> Result<PathBuf, String> {
+    if !path.is_file() { return Err("Выбран не файл".to_string())};
+    let parent = path.parent().unwrap();
+    let ext = path.extension().unwrap();
+    let file_name = path.file_name().unwrap();
+    
+    let mut counter = 1;
+
+    loop {
+        let mut new_file_name = file_name.to_os_string();
+        new_file_name.push(counter.to_string());
+        
+        let new_file = parent.join(&new_file_name).join(ext);
+
+        if !new_file.exists() {
+            return Ok(new_file);
+        }
+
+        counter += 1;
+    }
+}
+fn valid_extension(path : &PathBuf) -> bool {
+    path.extension().and_then(|st| st.to_str()).map(|ex| match ex.to_lowercase().as_str() {
+            "mp3" | "flac" | "wav" | "wave" | "ogg" | "oga" => true,
+            _ => false,
+        }).unwrap_or(false)
+}
+
+fn valid_file_check(path:&PathBuf) -> Result<(), String>{
+    if !path.is_file() {
+        return Err("Выбран не файл".to_string());
+    }
+    if !valid_extension(&path) {
+        return Err("Файл не подходящего разрешения".to_string());
+    }
+    if self_move_check(&path) { return Err("Файл уже в медиа библиотеке".to_string())};
+    Ok(())
+}
+
+
+pub fn file_copy_ml(path : PathBuf) -> Result<(), String> {
+
+    valid_file_check(&path)?;
+
+    let ml = load_settings().media_lib_dir;
+    
+    let mut new_file = ml
+    .join(&path.file_name().unwrap())
+    .join(&path.extension().unwrap());
+
+
+    if new_file.exists() {
+        new_file = create_unique_file(&path, &ml)?;
+    };
+
+    if let Err(er) = fs::copy(path,new_file) {
+        return Err(format!("Не получилось скопировать файл: {}", er));
+    };
+    return Ok(());
+
+}

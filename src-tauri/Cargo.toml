@@ -24,6 +24,7 @@ reqwest = { version = "0.12", features = ["json", "stream"] } # HTTP-клиен�
 rodio = { version = "0.19", features = ["symphonia-mp3", "symphonia-wav"] }
 crossbeam-channel = "0.5"
 url = "2.5" # Для работы с URL
+dirs = "7.0.0"
 
 [profile.release]
 codegen-units = 1
