@@ -18,14 +18,29 @@ struct AppState {
 
 // Команда поиска (не трогаем)
 #[tauri::command]
-async fn search_audius(query: String) -> Result<Vec<serde_json::Value>, String> {
-    providers::audius::search_tracks(&query).await
+async fn search_audius(query: String, state: tauri::State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let api_key = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.token_audius.clone()
+    };
+    if api_key.is_empty() {
+        return Err("Audius API Key не установлен".to_string());
+    }
+    providers::audius::search_tracks(&query, &api_key).await
 }
 
 // Команда воспроизведения (отправляет данные в поток)
 #[tauri::command]
 async fn play_audius_track(track_id: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
-    let stream_url = providers::audius::get_stream_url(&track_id).await?;
+    let api_key = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.token_audius.clone()
+    };
+    if api_key.is_empty() {
+        return Err("Audius API Key не установлен".to_string());
+    }
+    
+    let stream_url = providers::audius::get_stream_url(&track_id, &api_key).await?;
     let client = reqwest::Client::new();
     let bytes = client.get(&stream_url).send().await
         .map_err(|e| e.to_string())?
