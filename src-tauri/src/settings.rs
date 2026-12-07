@@ -17,7 +17,7 @@ fn settings_path() -> Result<PathBuf, String>{
     let mut path = dirs::config_dir().unwrap_or(PathBuf::from("."));
     path.push("sadamuz");
 
-    fs::create_dir(&path).map_err(|msg| format!("cannot create config dir: {}", msg ))?;
+    fs::create_dir_all(&path).map_err(|msg| format!("cannot create config dir: {}", msg ))?;
     
     Ok(path.join("settings.json"))
 }

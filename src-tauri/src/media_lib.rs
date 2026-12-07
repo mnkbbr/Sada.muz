@@ -15,26 +15,24 @@ pub fn get_multi_lib() -> PathBuf {
 // return true if file already in media lib
 fn self_move_check(path : &PathBuf) -> bool {
     let ml = load_settings().media_lib_dir;
-    if let Ok(abs_path) = fs::canonicalize(path) {
-        if abs_path.parent().unwrap() == ml {
-            return true;
-        }
+    match (fs::canonicalize(path), fs::canonicalize(&ml)) {
+        (Ok(p), Ok(l)) => p.starts_with(l),
+        _ => false,
     }
-    false
 }
 fn create_unique_file(path :&PathBuf, dir :&PathBuf ) -> Result<PathBuf, String> {
     if !path.is_file() { return Err("Выбран не файл".to_string())};
-    let parent = path.parent().unwrap();
-    let ext = path.extension().unwrap();
-    let file_name = path.file_name().unwrap();
+    let ext = path.extension().ok_or("Странное имя файла")?;
+    let file_stem = path.file_stem().ok_or("У файла нет расширения")?;
     
     let mut counter = 1;
 
     loop {
-        let mut new_file_name = file_name.to_os_string();
-        new_file_name.push(counter.to_string());
-        
-        let new_file = parent.join(&new_file_name).join(ext);
+        let mut new_file_name = file_stem.to_os_string();
+        new_file_name.push( format!("({}).", counter.to_string()));
+        new_file_name.push(ext);
+
+        let new_file = dir.join(&new_file_name);
 
         if !new_file.exists() {
             return Ok(new_file);
@@ -67,10 +65,11 @@ pub fn file_copy_ml(path : PathBuf) -> Result<(), String> {
     valid_file_check(&path)?;
 
     let ml = load_settings().media_lib_dir;
-    
+    fs::create_dir_all(&ml).map_err(|er| return format!("Не удалось создать media lib: {}" , er))?;
+
+
     let mut new_file = ml
-    .join(&path.file_name().unwrap())
-    .join(&path.extension().unwrap());
+    .join(&path.file_name().unwrap());
 
 
     if new_file.exists() {
