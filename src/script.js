@@ -1,17 +1,20 @@
 document.addEventListener('DOMContentLoaded', () => {
     
-        // Обработчик поиска (с задержкой, чтобы не спамить API)
-    const searchInput = document.getElementById('search-input');
-    if (searchInput) {
-        let timeout;
-        searchInput.addEventListener('input', (e) => {
-            clearTimeout(timeout);
-            timeout = setTimeout(() => window.performSearch(e.target.value), 500);
-        });
-    }
-    
     // Подключаем API Tauri
     const invoke = window.__TAURI__?.core?.invoke;
+
+    // ==========================================
+    // ВЫБОР ИСТОЧНИКА (Яндекс / Audius)
+    // ==========================================
+    const sourceSelect = document.getElementById('source-select');
+    let currentSource = 'yandex'; // По умолчанию Яндекс
+
+    if (sourceSelect) {
+        sourceSelect.addEventListener('change', (e) => {
+            currentSource = e.target.value;
+            console.log("Источник изменен на:", currentSource);
+        });
+    }
 
     // ==========================================
     // 1. ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК (МЕНЮ)
@@ -42,7 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const playerCover = document.querySelector('.track-cover-placeholder');
 
     let isPlaying = false;
-    let currentTrackSource = ""; // Теперь тут храним ID трека Audius
+    let currentTrackSource = ""; 
 
     function updatePlayButton() {
         if (isPlaying) {
@@ -73,7 +76,38 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // ==========================================
-    // 3. ПОИСК И РЕНДЕР РЕЗУЛЬТАТОВ
+    // 3. ПОИСК (ВЫЗЫВАЕТСЯ ПРИ ВВОДЕ)
+    // ==========================================
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) {
+        let timeout;
+        searchInput.addEventListener('input', (e) => {
+            clearTimeout(timeout);
+            // Ждем 500 мс после последнего нажатия клавиши
+            timeout = setTimeout(() => {
+                window.performSearch(e.target.value);
+            }, 500);
+        });
+    }
+
+    window.performSearch = async function(query) {
+        if (!invoke || !query) return;
+        try {
+            let results;
+            if (currentSource === 'yandex') {
+                results = await invoke('search_yandex', { query: query });
+            } else {
+                results = await invoke('search_audius', { query: query });
+            }
+            // Передаем массив напрямую, без JSON.parse
+            window.renderSearchResults(results);
+        } catch (e) {
+            console.error("Ошибка поиска:", e);
+        }
+    };
+
+    // ==========================================
+    // 4. РЕНДЕР РЕЗУЛЬТАТОВ ПОИСКА
     // ==========================================
     window.renderSearchResults = function(tracks) {
         const listContainer = document.querySelector('.track-list');
@@ -108,7 +142,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 const artist = item.querySelector('p').innerText;
                 const imgElement = item.querySelector('.track-item-cover img');
                 
-                // Сохраняем ID трека, а не ссылку
                 currentTrackSource = item.getAttribute('data-id');
                 
                 playerTrackTitle.innerText = title;
@@ -125,30 +158,26 @@ document.addEventListener('DOMContentLoaded', () => {
                 isPlaying = true;
                 updatePlayButton();
 
-                // Вызов Rust для загрузки и воспроизведения трека Audius
+                // ВЫБОР КОМАНДЫ В ЗАВИСИМОСТИ ОТ ИСТОЧНИКА
                 if (invoke) {
-                    invoke('play_audius_track', { trackId: currentTrackSource })
-                        .then(response => console.log("Rust:", response))
-                        .catch(err => alert("Ошибка воспроизведения Audius: " + err));
+                    if (currentSource === 'yandex') {
+                        // Используем trackId (camelCase) для Tauri
+                        invoke('play_yandex_track', { trackId: currentTrackSource })
+                            .then(response => console.log("Rust:", response))
+                            .catch(err => alert("Ошибка Яндекса: " + err));
+                    } else {
+                        // Используем trackId (camelCase) для Tauri
+                        invoke('play_audius_track', { trackId: currentTrackSource })
+                            .then(response => console.log("Rust:", response))
+                            .catch(err => alert("Ошибка Audius: " + err));
+                    }
                 }
             });
         });
     }
 
-    // Функция поиска (вызывается из HTML при вводе в строку поиска)
-    window.performSearch = async function(query) {
-        if (!invoke) return;
-        try {
-            console.log("Ищем:", query);
-            const results = await invoke('search_audius', { query: query });
-            window.renderSearchResults(results);
-        } catch (e) {
-            console.error("Ошибка поиска:", e);
-        }
-    };
-
     // ==========================================
-    // 4. БИБЛИОТЕКА (ЛОКАЛЬНЫЕ ФАЙЛЫ)
+    // 5. БИБЛИОТЕКА (ЛОКАЛЬНЫЕ ФАЙЛЫ)
     // ==========================================
     window.renderLibrary = function(localTracks) {
         const libraryGrid = document.querySelector('.library-grid');
@@ -191,8 +220,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 isPlaying = true;
                 updatePlayButton();
                 
-                // Для локальных файлов тоже можно использовать Rust (у нас уже есть play_local_file)
-                // Но для теста оставим логику, если ты ее допишешь
                 if (invoke) {
                     invoke('play_local_file', { path: filePath })
                         .then(res => console.log(res))
@@ -203,7 +230,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 5. ИМИТАЦИЯ АКТИВНОЙ ЗАГРУЗКИ (Визуал)
+    // 6. ЗАГРУЗКИ (Визуал)
     // ==========================================
     const activeDownload = document.querySelector('.download-item:not(.completed)');
     if (activeDownload) {
@@ -224,12 +251,4 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 500);
     }
 
-    // ==========================================
-    // 6. ТЕСТОВЫЙ ЗАПУСК
-    // ==========================================
-    window.addEventListener('load', () => {
-        // Убрал тестовые треки, чтобы не мешали. 
-        // Как только ты введешь запрос в поиск, он сам всё подтянет.
-        console.log("Sada.muz Frontend loaded. Ready for search.");
-    });
 });

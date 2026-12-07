@@ -22,11 +22,18 @@
 
         <!-- РАБОЧАЯ ОБЛАСТЬ -->
         <main class="main-content">
-            
-            <!-- ЭКРАН 1: ПОИСК -->
+
+        <!-- ЭКРАН 1: ПОИСК -->
             <section id="search-tab" class="tab-content active">
                 <h1>Поиск <span>музыки</span></h1>
-                <input type="text" class="search-bar" id="search-input" placeholder="Введите название трека или исполнителя...">
+                
+                <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+                    <input type="text" class="search-bar" id="search-input" placeholder="Введите название трека или исполнителя..." style="flex: 1; margin-bottom: 0;">
+                    <select id="source-select" style="padding: 10px; background: #1a1a1a; color: #fff; border: 1px solid #24c8db; border-radius: 8px; width: 200px; outline: none;">
+                        <option value="yandex">Яндекс.Музыка</option>
+                        <option value="audius">Audius</option>
+                    </select>
+                </div>
                 
                 <!-- Список треков (будет заполняться из JS) -->
                 <div class="track-list"></div>

@@ -1,0 +1,34 @@
+[[permission]]
+identifier = "allow-search-yandex"
+description = "Allow search_yandex"
+commands.allow = ["search_yandex"]
+
+[[permission]]
+identifier = "allow-play-yandex-track"
+description = "Allow play_yandex_track"
+commands.allow = ["play_yandex_track"]
+
+[[permission]]
+identifier = "allow-search-audius"
+description = "Allow search_audius"
+commands.allow = ["search_audius"]
+
+[[permission]]
+identifier = "allow-play-audius-track"
+description = "Allow play_audius_track"
+commands.allow = ["play_audius_track"]
+
+[[permission]]
+identifier = "allow-pause-audio"
+description = "Allow pause_audio"
+commands.allow = ["pause_audio"]
+
+[[permission]]
+identifier = "allow-resume-audio"
+description = "Allow resume_audio"
+commands.allow = ["resume_audio"]
+
+[[permission]]
+identifier = "allow-play-local-file"
+description = "Allow play_local_file"
+commands.allow = ["play_local_file"]

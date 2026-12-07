@@ -4,7 +4,14 @@
   "description": "Capability for the main window",
   "windows": ["main"],
   "permissions": [
-    "core:default",
-    "opener:default"
+  "core:default",
+  "opener:default",
+  "allow-search-yandex",
+  "allow-play-yandex-track",
+  "allow-search-audius",
+  "allow-play-audius-track",
+  "allow-pause-audio",
+  "allow-resume-audio",
+  "allow-play-local-file"
   ]
 }
