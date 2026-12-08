@@ -12,6 +12,13 @@
   "allow-play-audius-track",
   "allow-pause-audio",
   "allow-resume-audio",
-  "allow-play-local-file"
+  "allow-play-local-file",
+  "allow-load-settings",
+  "allow-save-settings",
+  "allow-search-soundcloud",
+  "allow-play-soundcloud-track",
+  "allow-seek-audio",
+  "allow-get-current-position",
+  "allow-set-volume"
   ]
 }

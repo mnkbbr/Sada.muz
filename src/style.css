@@ -7,7 +7,7 @@
     padding: 0;
     box-sizing: border-box;
     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-    user-select: none; /* Чтобы текст не выделялся как в браузере */
+    user-select: none;
 }
 
 :root {
@@ -28,7 +28,7 @@ body {
     background-color: var(--black-deep);
     color: var(--text-main);
     height: 100vh;
-    overflow: hidden; /* Запрещаем скролл всего окна */
+    overflow: hidden;
     display: flex;
     flex-direction: column;
 }
@@ -40,6 +40,7 @@ body {
     display: flex;
     flex: 1;
     overflow: hidden;
+    min-height: 0;
 }
 
 /* --- ЛЕВОЕ МЕНЮ --- */
@@ -50,6 +51,7 @@ body {
     display: flex;
     flex-direction: column;
     padding: 2rem 1.5rem;
+    flex-shrink: 0;
 }
 
 .logo {
@@ -84,6 +86,13 @@ body {
     gap: 12px;
 }
 
+/* Стили для SVG-иконок в меню */
+.nav-links li svg {
+    stroke: currentColor;
+    fill: none;
+    flex-shrink: 0;
+}
+
 .nav-links li:hover {
     background-color: var(--black-soft);
     color: #fff;
@@ -100,6 +109,7 @@ body {
     background: radial-gradient(circle at 70% 10%, var(--mint-glow) 0%, transparent 60%);
     padding: 3rem;
     overflow-y: auto;
+    min-height: 0;
 }
 
 /* Скрытие/Показ вкладок */
@@ -158,6 +168,7 @@ body {
     justify-content: space-between;
     padding: 0 2rem;
     z-index: 10;
+    flex-shrink: 0;
 }
 
 /* Левая часть (Трек) */
@@ -177,6 +188,15 @@ body {
     align-items: center;
     justify-content: center;
     color: var(--text-dim);
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.track-cover-placeholder svg {
+    width: 24px;
+    height: 24px;
+    stroke: currentColor;
+    fill: none;
 }
 
 .track-details h4 {
@@ -198,14 +218,16 @@ body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    width: 40%;
+    width: 60%; 
     gap: 8px;
 }
 
 .controls-buttons {
     display: flex;
     align-items: center;
-    gap: 1.5rem;
+    justify-content: center;
+    gap: 12px; /* Чуть уменьшил отступ между кнопками */
+    flex-wrap: nowrap;
 }
 
 .control-btn {
@@ -221,6 +243,10 @@ body {
 
 .control-btn:hover {
     color: #fff;
+}
+
+.control-btn svg {
+    display: block;
 }
 
 .play-btn {
@@ -239,7 +265,7 @@ body {
 
 /* Прогресс-бар */
 .progress-container {
-    width: 100%;
+     width: 100%;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -263,7 +289,7 @@ body {
     height: 100%;
     background-color: var(--mint-bright);
     border-radius: 2px;
-    width: 30%; /* Заглушка для визуала */
+    width: 30%;
 }
 
 /* Правая часть (Громкость) */
@@ -290,6 +316,7 @@ body {
     width: 70%;
     border-radius: 2px;
 }
+
 /* ============================================
    СПИСОК ТРЕКОВ (Search Results)
    ============================================ */
@@ -316,7 +343,7 @@ body {
     border-color: var(--black-border);
 }
 
-/* Индикатор воспроизведения (полоски эквалайзера) */
+/* Индикатор воспроизведения */
 .playing-indicator {
     display: flex;
     align-items: flex-end;
@@ -358,6 +385,22 @@ body {
     justify-content: center;
     color: var(--mint-bright);
     font-size: 1.2rem;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.track-item-cover svg {
+    width: 24px;
+    height: 24px;
+    stroke: currentColor;
+    fill: none;
+}
+
+.track-item-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
 }
 
 .track-item-info {
@@ -385,6 +428,19 @@ body {
     font-variant-numeric: tabular-nums;
 }
 
+/* Плашка источника */
+.track-source {
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: var(--text-dim);
+    background-color: var(--black-soft);
+    padding: 2px 6px;
+    border-radius: 4px;
+    margin-left: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
 /* ============================================
    АНИМАЦИЯ КНОПКИ PLAY
    ============================================ */
@@ -396,36 +452,6 @@ body {
     width: 20px;
     height: 20px;
     fill: currentColor;
-}
-
-/* Обновляем стили для обложек, чтобы они поддерживали картинки */
-.track-item-cover, .track-cover-placeholder {
-    width: 48px;
-    height: 48px;
-    background-color: var(--mint-dark);
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--mint-bright);
-    font-size: 1.2rem;
-    overflow: hidden; /* Обрезаем лишнее, если картинка не квадратная */
-    flex-shrink: 0;
-}
-
-/* Стили для картинки внутри обложки */
-.track-item-cover img, .track-cover-placeholder img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover; /* Картинка заполняет квадрат без искажений */
-    display: block;
-}
-
-/* Чуть увеличим обложку в нижнем плеере, чтобы было красивее */
-.track-cover-placeholder {
-    width: 56px;
-    height: 56px;
-    font-size: 1.5rem;
 }
 
 /* --- ОФОРМЛЕНИЕ БИБЛИОТЕКИ --- */
@@ -453,7 +479,7 @@ body {
 
 .library-cover {
     width: 100%;
-    aspect-ratio: 1 / 1; /* Идеальный квадрат */
+    aspect-ratio: 1 / 1;
     background-color: var(--mint-dark);
     border-radius: 12px;
     margin-bottom: 1rem;
@@ -516,7 +542,6 @@ body {
     margin-bottom: 0.5rem;
 }
 
-/* Полоса прогресса загрузки */
 .download-progress-wrapper {
     display: flex;
     align-items: center;
@@ -535,7 +560,7 @@ body {
     height: 100%;
     background-color: var(--mint-bright);
     border-radius: 3px;
-    width: 0%; /* Меняется через JS или вручную в HTML (style="width: 75%") */
+    width: 0%;
     transition: width 0.3s ease;
 }
 
@@ -547,7 +572,6 @@ body {
     text-align: right;
 }
 
-/* Статус завершенной загрузки */
 .download-item.completed .download-bar-fill {
     background-color: var(--mint-mid);
 }
@@ -622,6 +646,27 @@ body {
     border-color: var(--mint-mid);
 }
 
+/* Поле для ввода токенов */
+.token-input {
+    background-color: var(--black-deep);
+    border: 1px solid var(--black-border);
+    color: var(--text-main);
+    padding: 0.8rem 1rem;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    width: 300px;
+    outline: none;
+    transition: border-color 0.2s;
+}
+
+.token-input:focus {
+    border-color: var(--mint-bright);
+}
+
+.token-input::placeholder {
+    color: var(--text-dim);
+}
+
 /* Кастомный переключатель (Switch) */
 .switch {
     position: relative;
@@ -664,4 +709,122 @@ input:checked + .slider {
 input:checked + .slider:before {
     transform: translateX(24px);
     background-color: var(--black-deep);
+}
+
+/* Активные кнопки Shuffle/Repeat */
+.control-btn.active {
+    color: var(--mint-bright);
+}
+
+.control-btn.active svg {
+    stroke: var(--mint-bright);
+}
+
+/* ============================================
+   ПЛЕЙЛИСТЫ (стиль полароид)
+   ============================================ */
+.playlists-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 1.5rem;
+    margin-top: 2rem;
+}
+
+.playlist-card {
+     background-color: var(--black-rich);
+    border: 2px solid var(--black-soft);
+    border-radius: 24px;
+    padding: 1.5rem 1rem 2.5rem 1rem; /* Увеличили нижний отступ, чтобы было место для текста */
+    cursor: pointer;
+    transition: all 0.3s ease;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+
+.playlist-card:hover {
+    border-color: var(--mint-mid);
+    transform: translateY(-5px);
+}
+
+/* Квадратная обложка плейлиста */
+.playlist-cover {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background-color: var(--black-soft);
+    border-radius: 16px;
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border: 2px solid var(--black-border);
+}
+
+.playlist-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Название плейлиста (вместо волнистой линии) */
+.playlist-name {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #fff;
+    text-align: center;
+    margin-bottom: 1rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: 'Segoe UI', sans-serif;
+}
+
+/* Количество треков в углу */
+.playlist-count {
+    position: absolute;
+    bottom: 1rem;
+    right: 1rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    background-color: var(--black-soft);
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-weight: 600;
+}
+
+/* Кнопка добавления в плейлист (в поиске) */
+.add-to-playlist-btn {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 1.2rem;
+    padding: 0 10px;
+    transition: color 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.add-to-playlist-btn:hover {
+    color: var(--mint-bright);
+}
+
+/* Кнопки внутри модального окна выбора плейлиста */
+.modal-playlist-item {
+    background: var(--black-soft);
+    color: #fff;
+    border: 1px solid var(--black-border);
+    padding: 0.8rem 1rem;
+    border-radius: 8px;
+    cursor: pointer;
+    text-align: left;
+    font-weight: 500;
+    transition: background 0.2s;
+}
+
+.modal-playlist-item:hover {
+    background: var(--mint-dark);
+    border-color: var(--mint-mid);
 }

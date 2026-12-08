@@ -32,3 +32,38 @@ commands.allow = ["resume_audio"]
 identifier = "allow-play-local-file"
 description = "Allow play_local_file"
 commands.allow = ["play_local_file"]
+
+[[permission]]
+identifier = "allow-load-settings"
+description = "Allow load_settings"
+commands.allow = ["load_settings"]
+
+[[permission]]
+identifier = "allow-save-settings"
+description = "Allow save_settings"
+commands.allow = ["save_settings"]
+
+[[permission]]
+identifier = "allow-search-soundcloud"
+description = "Allow search_soundcloud"
+commands.allow = ["search_soundcloud"]
+
+[[permission]]
+identifier = "allow-play-soundcloud-track"
+description = "Allow play_soundcloud_track"
+commands.allow = ["play_soundcloud_track"]
+
+[[permission]]
+identifier = "allow-seek-audio"
+description = "Allow seek_audio"
+commands.allow = ["seek_audio"]
+
+[[permission]]
+identifier = "allow-get-current-position"
+description = "Allow get_current_position"
+commands.allow = ["get_current_position"]
+
+[[permission]]
+identifier = "allow-set-volume"
+description = "Allow set_volume"
+commands.allow = ["set_volume"]
