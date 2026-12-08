@@ -1,12 +1,12 @@
 mod providers;
+mod media_lib;
+mod settings;
 
+use settings::Settings;
 use crossbeam_channel::{unbounded, Sender};
 use rodio::{Decoder, DeviceSinkBuilder, Player};
 use std::io::Cursor;
 use std::sync::Mutex;
-use serde::{Deserialize, Serialize};
-use std::fs;
-use std::path::PathBuf;
 use yamuse::Client;
 
 enum AudioCommand {
@@ -18,59 +18,12 @@ enum AudioCommand {
     SetVolume(f32), // Громкость от 0.0 до 1.0
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-struct Settings {
-    token_yandex: String,
-    token_soundcloud: String,
-    token_audius: String,
-    filter_yandex: bool,
-    filter_soundcloud: bool,
-    filter_audius: bool,
-}
 
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            token_yandex: String::new(),
-            token_soundcloud: String::new(),
-            token_audius: String::new(),
-            filter_yandex: true,
-            filter_soundcloud: true,
-            filter_audius: true,
-        }
-    }
-}
 
 struct AppState {
     audio_tx: Sender<AudioCommand>,
     ym_client: Mutex<Option<Client>>,
     settings: Mutex<Settings>,
-}
-
-fn get_settings_path() -> PathBuf {
-    let mut path = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
-    path.push("sadamuz");
-    fs::create_dir_all(&path).ok();
-    path.push("settings.json");
-    path
-}
-
-fn load_settings_from_file() -> Settings {
-    let path = get_settings_path();
-    if path.exists() {
-        if let Ok(content) = fs::read_to_string(&path) {
-            if let Ok(settings) = serde_json::from_str(&content) {
-                return settings;
-            }
-        }
-    }
-    Settings::default()
-}
-
-fn save_settings_to_file(settings: &Settings) -> Result<(), String> {
-    let path = get_settings_path();
-    let content = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    fs::write(&path, content).map_err(|e| e.to_string())
 }
 
 fn spawn_audio_thread() -> Sender<AudioCommand> {
@@ -202,7 +155,7 @@ fn load_settings(state: tauri::State<'_, AppState>) -> Result<Settings, String> 
 
 #[tauri::command]
 fn save_settings(new_settings: Settings, state: tauri::State<'_, AppState>) -> Result<(), String> {
-    save_settings_to_file(&new_settings)?;
+    settings::save_settings_to_file(&new_settings)?;
     
     let mut settings_guard = state.settings.lock().map_err(|e| e.to_string())?;
     *settings_guard = new_settings.clone();
@@ -243,7 +196,7 @@ pub fn run() {
 
     let audio_tx = spawn_audio_thread();
 
-    let settings = load_settings_from_file();
+    let settings = settings::load_settings_from_file();
     
     let ym_client = if !settings.token_yandex.is_empty() {
         Client::builder().token(settings.token_yandex.clone()).build().ok()
@@ -266,6 +219,8 @@ pub fn run() {
             search_audius, play_audius_track,
             load_settings, save_settings,
             set_volume,
+            media_lib::set_media_lib,
+            media_lib::copy_dir_to_ml
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

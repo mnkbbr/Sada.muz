@@ -1,19 +1,35 @@
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 
-#[derive(Serialize, Deserialize)]
-#[serde(default)]
-pub struct Settings{
-    pub media_lib_dir: PathBuf
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(default)]
+pub struct Settings {
+    pub token_yandex: String,
+    pub token_soundcloud: String,
+    pub token_audius: String,
+    pub filter_yandex: bool,
+    pub filter_soundcloud: bool,
+    pub filter_audius: bool,
+    pub media_lib_dir: PathBuf,
 }
+
 impl Default for Settings {
     fn default() -> Self {
-        Self { media_lib_dir: (dirs::audio_dir().unwrap_or(PathBuf::from("."))) }
+        Self {
+            token_yandex: String::new(),
+            token_soundcloud: String::new(),
+            token_audius: String::new(),
+            filter_yandex: true,
+            filter_soundcloud: true,
+            filter_audius: true,
+            media_lib_dir: (dirs::audio_dir().unwrap_or(PathBuf::from("."))),
+        }
     }
 }
 
-fn settings_path() -> Result<PathBuf, String>{
+
+fn get_settings_path() -> Result<PathBuf, String>{
     let mut path = dirs::config_dir().unwrap_or(PathBuf::from("."));
     path.push("sadamuz");
 
@@ -22,14 +38,14 @@ fn settings_path() -> Result<PathBuf, String>{
     Ok(path.join("settings.json"))
 }
 
-pub fn save_settings(s: &Settings) -> Result<(), String> {
-    let path = settings_path()?;
+pub fn save_settings_to_file(s: &Settings) -> Result<(), String> {
+    let path = get_settings_path()?;
     let json = serde_json::to_string_pretty(s).map_err(|er| er.to_string())?;
     fs::write(path, json).map_err(|er| er.to_string())
 }
 
-pub fn load_settings() -> Settings {
-    let Ok(path) = settings_path() else { return Settings::default(); };
+pub fn load_settings_from_file() -> Settings {
+    let Ok(path) = get_settings_path() else { return Settings::default(); };
 
     fs::read_to_string(path)
     .ok()

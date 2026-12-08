@@ -1,20 +1,22 @@
-use std::{fmt::format, fs::{self, create_dir_all}, path::{self, PathBuf}};
-use crate::settings::{Settings, load_settings, save_settings};
+use walkdir::WalkDir;
+use std::{fs::{self, create_dir_all}, path::PathBuf};
+use crate::settings::{load_settings_from_file, save_settings_to_file};
+
 
 #[tauri::command]
-pub fn set_multi_lib(path : PathBuf) -> Result<(), String> {
+pub fn set_media_lib(path : PathBuf) -> Result<(), String> {
     create_dir_all(&path).map_err(|er| return format!("cannot create this dir: {}", er.to_string()))?;
-    let mut cfg = load_settings();
+    let mut cfg = load_settings_from_file();
     cfg.media_lib_dir = path;
-    save_settings(&cfg)  
+    save_settings_to_file(&cfg)  
 }
-pub fn get_multi_lib() -> PathBuf {
-    let cfg = load_settings();
+pub fn get_media_lib() -> PathBuf {
+    let cfg = load_settings_from_file();
     cfg.media_lib_dir
 }
 // return true if file already in media lib
 fn self_move_check(path : &PathBuf) -> bool {
-    let ml = load_settings().media_lib_dir;
+    let ml = load_settings_from_file().media_lib_dir;
     match (fs::canonicalize(path), fs::canonicalize(&ml)) {
         (Ok(p), Ok(l)) => p.starts_with(l),
         _ => false,
@@ -59,26 +61,55 @@ fn valid_file_check(path:&PathBuf) -> Result<(), String>{
     Ok(())
 }
 
-
-pub fn file_copy_ml(path : PathBuf) -> Result<(), String> {
-
+pub fn file_move_ml(path : PathBuf) -> Result<(), String> {
     valid_file_check(&path)?;
 
-    let ml = load_settings().media_lib_dir;
+    let ml = load_settings_from_file().media_lib_dir;
+    fs::create_dir_all(&ml).map_err(|er| return format!("Не удалось создать media lib: {}" , er))?;
+
+    let mut new_file = ml
+    .join(&path.file_name().unwrap());
+
+    if new_file.exists() {
+        new_file = create_unique_file(&path, &ml)?;
+    };
+
+    fs::rename(path,new_file).map_err(|er| return format!("Не получилось скопировать файл: {}", er))?;
+    Ok(())
+}
+
+pub fn file_copy_ml(path : PathBuf) -> Result<(), String> {
+    valid_file_check(&path)?;
+
+    let ml = load_settings_from_file().media_lib_dir;
     fs::create_dir_all(&ml).map_err(|er| return format!("Не удалось создать media lib: {}" , er))?;
 
 
     let mut new_file = ml
     .join(&path.file_name().unwrap());
 
-
     if new_file.exists() {
         new_file = create_unique_file(&path, &ml)?;
     };
 
-    if let Err(er) = fs::copy(path,new_file) {
-        return Err(format!("Не получилось скопировать файл: {}", er));
-    };
-    return Ok(());
+    fs::copy(path,new_file).map_err(|er| return format!("Не получилось скопировать файл: {}", er))?;
+    Ok(())
+}
+
+//maybe remake +er_struct +dir_skip +optimize_sett.json-(quick_cpy-quick_move) 
+#[tauri::command]
+pub fn copy_dir_to_ml(path : PathBuf) -> Result<Vec<(PathBuf,String)>, String> {
+    let mut unsuitable_file:Vec<(PathBuf, String)> = Vec::new();
+    
+    for result in WalkDir::new(path) {
+    let entry = result.map_err(|er| format!("Не получилось открыть директорию: {}", er))?;
+    if entry.path().is_file() {
+        if let Err(msg) = file_copy_ml(entry.path().to_path_buf()) {
+            unsuitable_file.push((entry.path().to_path_buf(),msg));
+        }
+    }
+}
+
+Ok(unsuitable_file)
 
 }
