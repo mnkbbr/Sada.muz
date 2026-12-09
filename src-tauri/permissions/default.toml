@@ -67,3 +67,38 @@ commands.allow = ["get_current_position"]
 identifier = "allow-set-volume"
 description = "Allow set_volume"
 commands.allow = ["set_volume"]
+
+[[permission]]
+identifier = "allow-set-media-lib"
+description = "Allow set_media_lib"
+commands.allow = ["set_media_lib"]
+
+[[permission]]
+identifier = "allow-copy-dir-to-ml"
+description = "Allow copy_dir_to_ml"
+commands.allow = ["copy_dir_to_ml"]
+
+[[permission]]
+identifier = "allow-get-local-tracks"
+description = "Allow get_local_tracks"
+commands.allow = ["get_local_tracks"]
+
+[[permission]]
+identifier = "allow-search-all"
+description = "Allow search_all"
+commands.allow = ["search_all"]
+
+[[permission]]
+identifier = "allow-search-youtube"
+description = "Allow search_youtube"
+commands.allow = ["search_youtube"]
+
+[[permission]]
+identifier = "allow-play-youtube-track"
+description = "Allow play_youtube_track"
+commands.allow = ["play_youtube_track"]
+
+[[permission]]
+identifier = "allow-import-soundcloud-playlist"
+description = "Allow import_soundcloud_playlist"
+commands.allow = ["import_soundcloud_playlist"]

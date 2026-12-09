@@ -12,6 +12,7 @@ pub struct Settings {
     pub filter_soundcloud: bool,
     pub filter_audius: bool,
     pub media_lib_dir: PathBuf,
+    pub filter_youtube: bool,
 }
 
 impl Default for Settings {
@@ -23,6 +24,7 @@ impl Default for Settings {
             filter_yandex: true,
             filter_soundcloud: true,
             filter_audius: true,
+            filter_youtube: true,
             media_lib_dir: (dirs::audio_dir().unwrap_or(PathBuf::from("."))),
         }
     }

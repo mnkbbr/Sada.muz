@@ -16,7 +16,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const tokenYandex = document.getElementById('token-yandex');
             const tokenSoundcloud = document.getElementById('token-soundcloud');
             const tokenAudius = document.getElementById('token-audius');
+            const mediaLibInput = document.getElementById('media-lib-path');
 
+            if (mediaLibInput) mediaLibInput.value = currentSettings.media_lib_dir || '';
             if (tokenYandex) tokenYandex.value = currentSettings.token_yandex || '';
             if (tokenSoundcloud) tokenSoundcloud.value = currentSettings.token_soundcloud || '';
             if (tokenAudius) tokenAudius.value = currentSettings.token_audius || '';
@@ -26,6 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (val === 'yandex') cb.checked = currentSettings.filter_yandex;
                 if (val === 'soundcloud') cb.checked = currentSettings.filter_soundcloud;
                 if (val === 'audius') cb.checked = currentSettings.filter_audius;
+                if (val === 'youtube') cb.checked = currentSettings.filter_youtube;
             });
         } catch (e) {
             console.error("Ошибка загрузки настроек:", e);
@@ -42,7 +45,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 filter_yandex: document.querySelector('.platform-filter[value="yandex"]')?.checked ?? true,
                 filter_soundcloud: document.querySelector('.platform-filter[value="soundcloud"]')?.checked ?? true,
                 filter_audius: document.querySelector('.platform-filter[value="audius"]')?.checked ?? true,
+                filter_youtube: document.querySelector('.platform-filter[value="youtube"]')?.checked ?? true,
+                media_lib_dir: document.getElementById('media-lib-path')?.value || '',
             };
+            
             await invoke('save_settings', { newSettings: settings });
             console.log("Настройки сохранены");
             alert("Настройки сохранены!");
@@ -67,6 +73,11 @@ document.addEventListener('DOMContentLoaded', () => {
             item.classList.add('active');
             const targetId = item.getAttribute('data-target');
             document.getElementById(targetId).classList.add('active');
+
+            // При переходе на "Моя музыка" загружаем локальные треки
+            if (targetId === 'library-tab') {
+                loadLocalTracks();
+            }
         });
     });
 
@@ -132,41 +143,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     window.performSearch = async function(query) {
         if (!invoke || !query) return;
-        
-        const useYandex = document.querySelector('.platform-filter[value="yandex"]')?.checked ?? true;
-        const useAudius = document.querySelector('.platform-filter[value="audius"]')?.checked ?? true;
-        const useSoundcloud = document.querySelector('.platform-filter[value="soundcloud"]')?.checked ?? true;
-        
-        let allResults = [];
-        
-        if (useYandex) {
-            try {
-                const yandexResults = await invoke('search_yandex', { query: query });
-                allResults = allResults.concat(yandexResults);
-            } catch (e) {
-                console.error("Ошибка поиска Яндекса:", e);
-            }
+        try {
+            const allResults = await invoke('search_all', { query: query });
+            window.renderSearchResults(allResults);
+        } catch (e) {
+            console.error("Ошибка поиска:", e);
         }
-        
-        if (useAudius) {
-            try {
-                const audiusResults = await invoke('search_audius', { query: query });
-                allResults = allResults.concat(audiusResults);
-            } catch (e) {
-                console.error("Ошибка поиска Audius:", e);
-            }
-        }
-        
-        if (useSoundcloud) {
-            try {
-                const scResults = await invoke('search_soundcloud', { query: query });
-                allResults = allResults.concat(scResults);
-            } catch (e) {
-                console.error("Ошибка поиска SoundCloud:", e);
-            }
-        }
-        
-        window.renderSearchResults(allResults);
     };
 
     // ==========================================
@@ -290,6 +272,14 @@ document.addEventListener('DOMContentLoaded', () => {
                         invoke('play_soundcloud_track', { trackId: currentTrackSource })
                             .then(response => console.log("Rust:", response))
                             .catch(err => alert("Ошибка SoundCloud: " + err));
+                    } else if (source === 'local') {
+                        invoke('play_local_file', { path: currentTrackSource })
+                            .then(response => console.log("Rust:", response))
+                            .catch(err => alert("Ошибка локального файла: " + err));
+                    } else if (source === 'youtube') {
+                        invoke('play_youtube_track', { trackId: currentTrackSource })
+                            .then(response => console.log("Rust:", response))
+                            .catch(err => alert("Ошибка YouTube: " + err));
                     }
                 }
             });
@@ -299,80 +289,38 @@ document.addEventListener('DOMContentLoaded', () => {
     // ==========================================
     // 6. БИБЛИОТЕКА (ЛОКАЛЬНЫЕ ФАЙЛЫ)
     // ==========================================
+    async function loadLocalTracks() {
+        if (!invoke) return;
+        try {
+            const localTracks = await invoke('get_local_tracks');
+            window.renderLibrary(localTracks);
+        } catch (e) {
+            console.error("Ошибка загрузки локальных треков:", e);
+        }
+    }
+
     window.renderLibrary = function(localTracks) {
-        const libraryGrid = document.querySelector('.library-grid');
-        libraryGrid.innerHTML = '';
+        const downloadedPlaylist = playlists[0];
+        if (!downloadedPlaylist) return;
+
+        downloadedPlaylist.tracks = [];
 
         localTracks.forEach(track => {
-            const cardHTML = `
-                <div class="library-card" data-url="${track.file_path}">
-                    <div class="library-cover">
-                        ${track.cover_url ? `<img src="${track.cover_url}" alt="Cover">` : '🎵'}
-                    </div>
-                    <h4>${track.title}</h4>
-                    <p>${track.artist}</p>
-                </div>
-            `;
-            libraryGrid.insertAdjacentHTML('beforeend', cardHTML);
-        });
-
-        attachLibraryClicks();
-    };
-
-    function attachLibraryClicks() {
-        const cards = document.querySelectorAll('.library-card');
-        cards.forEach(card => {
-            card.addEventListener('click', () => {
-                const title = card.querySelector('h4').innerText;
-                const artist = card.querySelector('p').innerText;
-                const imgElement = card.querySelector('.library-cover img');
-                
-                const filePath = card.getAttribute('data-url');
-
-                playerTrackTitle.innerText = title;
-                playerTrackArtist.innerText = artist;
-                if (imgElement) {
-                    playerCover.innerHTML = `<img src="${imgElement.src}" alt="Cover">`;
-                } else {
-                    playerCover.innerHTML = '🎵';
-                }
-
-                isPlaying = true;
-                updatePlayButton();
-                
-                if (invoke) {
-                    invoke('play_local_file', { path: filePath })
-                        .then(res => console.log(res))
-                        .catch(err => console.error(err));
-                }
+            downloadedPlaylist.tracks.push({
+                title: track.title,
+                artist: track.artist,
+                stream_url: track.file_path,
+                source: 'local',
+                duration: track.duration || '0:00',
+                cover_url: track.cover_url || ''
             });
         });
-    }
+
+        renderPlaylists();
+    };
 
     // ==========================================
-    // 7. ЗАГРУЗКИ (Визуал)
-    // ==========================================
-    const activeDownload = document.querySelector('.download-item:not(.completed)');
-    if (activeDownload) {
-        let progress = 45;
-        const fill = activeDownload.querySelector('.download-bar-fill');
-        const text = activeDownload.querySelector('.download-percent');
-
-        setInterval(() => {
-            if (progress < 100) {
-                progress += 1;
-                fill.style.width = progress + '%';
-                text.innerText = progress + '%';
-            } else {
-                activeDownload.classList.add('completed');
-                text.innerText = 'Готово';
-                activeDownload.querySelector('.track-item-cover').innerText = '✅';
-            }
-        }, 500);
-    }
-
-    // ==========================================
-    // 8. ПРОГРЕСС-БАР И ПЕРЕМОТКА
+    // 7. ПРОГРЕСС-БАР И ПЕРЕМОТКА (ПЛЕЕР)
     // ==========================================
     const progressBar = document.getElementById('progress-bar');
     const progressFill = document.getElementById('progress-fill');
@@ -418,7 +366,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 9. ПЕРЕКЛЮЧЕНИЕ ТРЕКОВ (NEXT/PREV)
+    // 8. ПЕРЕКЛЮЧЕНИЕ ТРЕКОВ (NEXT/PREV)
     // ==========================================
     const prevBtn = document.querySelector('.controls-buttons .control-btn:first-child');
     const nextBtn = document.querySelector('.controls-buttons .control-btn:last-child');
@@ -495,12 +443,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 invoke('play_audius_track', { trackId });
             } else if (source === 'soundcloud') {
                 invoke('play_soundcloud_track', { trackId });
+            } else if (source === 'local') {
+                invoke('play_local_file', { path: trackId });
             }
         }
     }
 
     // ==========================================
-    // 10. SHUFFLE И REPEAT
+    // 9. SHUFFLE И REPEAT
     // ==========================================
     const shuffleBtn = document.getElementById('shuffle-btn');
     const repeatBtn = document.getElementById('repeat-btn');
@@ -522,7 +472,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 11. ГРОМКОСТЬ
+    // 10. ГРОМКОСТЬ
     // ==========================================
     const volumeBar = document.getElementById('volume-bar');
     const volumeFill = document.getElementById('volume-fill');
@@ -542,7 +492,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 12. ПЛЕЙЛИСТЫ
+    // 11. ПЛЕЙЛИСТЫ
     // ==========================================
     let playlists = [];
 
@@ -647,6 +597,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         invoke('play_audius_track', { trackId: track.stream_url });
                     } else if (track.source === 'soundcloud') {
                         invoke('play_soundcloud_track', { trackId: track.stream_url });
+                    } else if (track.source === 'local') {
+                        invoke('play_local_file', { path: track.stream_url });
                     }
                 }
             });
@@ -663,7 +615,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // ==========================================
-    // 13. МОДАЛЬНОЕ ОКНО ВЫБОРА ПЛЕЙЛИСТА
+    // 12. МОДАЛЬНОЕ ОКНО ВЫБОРА ПЛЕЙЛИСТА
     // ==========================================
     const playlistModal = document.getElementById('playlist-modal');
     const modalPlaylistList = document.getElementById('modal-playlist-list');
@@ -701,7 +653,186 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // ==========================================
-    // 14. СТАРТ
+    // 13. ИМПОРТ ПАПКИ С МУЗЫКОЙ
+    // ==========================================
+    document.getElementById('import-folder-btn')?.addEventListener('click', async () => {
+        if (!invoke) return;
+        
+        const mediaLibPath = document.getElementById('media-lib-path')?.value;
+        if (!mediaLibPath) {
+            alert("Сначала укажите папку для музыки в настройках!");
+            return;
+        }
+
+        const sourcePath = prompt("Введите путь к папке, откуда импортировать музыку:");
+        if (!sourcePath) return;
+
+        try {
+            await invoke('set_media_lib', { path: mediaLibPath });
+            const unsuitables = await invoke('copy_dir_to_ml', { path: sourcePath });
+            
+            if (unsuitables.length > 0) {
+                alert(`Импортировано, но ${unsuitables.length} файлов не подошли (не аудио или уже есть).`);
+            } else {
+                alert("Все треки успешно импортированы!");
+            }
+
+            await loadLocalTracks();
+        } catch (e) {
+            alert("Ошибка импорта: " + e);
+        }
+    });
+
+    // ==========================================
+    // 14. ВЫБОР ГЛАВНОЙ ДИРЕКТОРИИ
+    // ==========================================
+    document.getElementById('set-media-lib-btn')?.addEventListener('click', async () => {
+        if (!invoke) return;
+        
+        const currentPath = document.getElementById('media-lib-path')?.value || '';
+        const newPath = prompt(`Текущая директория: ${currentPath}\n\nВведите новый путь к папке с музыкой:`);
+        
+        if (newPath && newPath !== currentPath) {
+            try {
+                await invoke('set_media_lib', { path: newPath });
+                document.getElementById('media-lib-path').value = newPath;
+                await loadSettings();
+                alert("Главная директория обновлена!");
+            } catch (e) {
+                alert("Ошибка: " + e);
+            }
+        }
+    });
+
+    // ==========================================
+    // 15. СОХРАНЕНИЕ ПУТИ ПРИ ИЗМЕНЕНИИ
+    // ==========================================
+    document.getElementById('media-lib-path')?.addEventListener('change', async (e) => {
+        if (!invoke) return;
+        const newPath = e.target.value.trim();
+        if (!newPath) return;
+
+        try {
+            await invoke('set_media_lib', { path: newPath });
+            await loadSettings();
+            console.log("Путь обновлен:", newPath);
+        } catch (err) {
+            alert("Ошибка сохранения пути: " + err);
+        }
+    });
+
+    // ==========================================
+    // 16. МОДАЛЬНОЕ ОКНО ВЫБОРА ПЛЕЙЛИСТА (ИМПОРТ)
+    // ==========================================
+    const importModal = document.getElementById('import-platform-modal');
+    const openImportModalBtn = document.getElementById('open-import-modal-btn');
+    const closeImportModalBtn = document.getElementById('close-import-modal-btn');
+
+    openImportModalBtn?.addEventListener('click', () => {
+        if (importModal) importModal.style.display = 'flex';
+    });
+
+    closeImportModalBtn?.addEventListener('click', () => {
+        if (importModal) importModal.style.display = 'none';
+    });
+
+    importModal?.addEventListener('click', (e) => {
+        if (e.target === importModal) importModal.style.display = 'none';
+    });
+
+    // Обработка выбора платформы
+    document.querySelectorAll('.import-source-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const platform = btn.getAttribute('data-platform');
+            if (importModal) importModal.style.display = 'none';
+
+            if (platform === 'soundcloud') {
+                const url = prompt("Вставьте ссылку на плейлист SoundCloud:");
+                if (url) {
+                    // ПЕРЕКЛЮЧАЕМ ВКЛАДКУ НА "ИМПОРТ" ВИЗУАЛЬНО
+                    document.querySelectorAll('.nav-links li').forEach(nav => nav.classList.remove('active'));
+                    document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+                    
+                    const importNav = document.querySelector('.nav-links li[data-target="import-tab"]');
+                    if (importNav) importNav.classList.add('active');
+                    
+                    const importTab = document.getElementById('import-tab');
+                    if (importTab) importTab.classList.add('active');
+
+                    // Запускаем импорт
+                    await runSoundCloudImport(url);
+                }
+            } else if (platform === 'youtube') {
+                alert("YouTube Music в разработке. Следите за обновлениями!");
+            }
+        });
+    });
+
+    // ==========================================
+    // 17. ФУНКЦИЯ ИМПОРТА С ПРОГРЕСС-БАРОМ
+    // ==========================================
+    const importPlaceholder = document.getElementById('import-placeholder');
+    const importProgressContainer = document.getElementById('import-progress-container');
+    const importProgressBar = document.getElementById('import-progress-bar');
+    const importStatusText = document.getElementById('import-status-text');
+    const importLog = document.getElementById('import-log');
+
+    async function runSoundCloudImport(url) {
+        if (!invoke) return;
+
+        // Прячем плейсхолдер, показываем прогресс
+        if (importPlaceholder) importPlaceholder.style.display = 'none';
+        if (importProgressContainer) importProgressContainer.style.display = 'block';
+        
+        importStatusText.innerText = "Идет извлечение метаданных...";
+        importProgressBar.style.width = '0%';
+        importLog.innerText = "Подключение к SoundCloud...";
+
+        // Слушаем события от Rust
+        const unlisten = await window.__TAURI__.event.listen('sc-import-progress', (event) => {
+            const data = event.payload;
+            const count = data.count;
+            const trackTitle = data.track.title;
+
+            importLog.innerText = `Обработан трек ${count}: ${trackTitle}`;
+            
+            let currentWidth = parseInt(importProgressBar.style.width) || 0;
+            importProgressBar.style.width = `${Math.min(currentWidth + 3, 95)}%`; 
+        });
+
+        try {
+            const tracks = await invoke('import_soundcloud_playlist', { url: url });
+            
+            importProgressBar.style.width = '100%';
+            importStatusText.innerText = `Успешно импортировано ${tracks.length} треков!`;
+            importLog.innerText = "Готово.";
+
+            const playlistName = prompt("Введите название для нового плейлиста:", "Импорт SC");
+            if (playlistName && playlistName.trim()) {
+                playlists.push({
+                    name: playlistName.trim(),
+                    tracks: tracks,
+                    cover: null
+                });
+                renderPlaylists();
+            }
+
+        } catch (e) {
+            importStatusText.innerText = "Ошибка при импорте";
+            importLog.innerText = `Ошибка: ${e}`;
+            alert("Ошибка: " + e);
+        } finally {
+            unlisten(); 
+            // Через 3 секунды возвращаем плейсхолдер обратно
+            setTimeout(() => {
+                if (importProgressContainer) importProgressContainer.style.display = 'none';
+                if (importPlaceholder) importPlaceholder.style.display = 'block';
+            }, 3000);
+        }
+    }
+
+    // ==========================================
+    // 18. СТАРТ
     // ==========================================
     startPositionTracking();
     loadSettings();

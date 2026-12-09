@@ -1,13 +1,15 @@
 mod providers;
-mod media_lib;
 mod settings;
+mod media_lib;
 
-use settings::Settings;
 use crossbeam_channel::{unbounded, Sender};
 use rodio::{Decoder, DeviceSinkBuilder, Player};
 use std::io::Cursor;
 use std::sync::Mutex;
+use std::path::PathBuf;
 use yamuse::Client;
+use settings::{Settings, load_settings_from_file, save_settings_to_file};
+use tauri::Emitter;
 
 enum AudioCommand {
     Play(Vec<u8>),
@@ -15,12 +17,10 @@ enum AudioCommand {
     Resume,
     Seek(f64),
     GetPosition(Sender<f64>),
-    SetVolume(f32), // Громкость от 0.0 до 1.0
+    SetVolume(f32),
 }
 
-
-
-struct AppState {
+pub struct AppState {
     audio_tx: Sender<AudioCommand>,
     ym_client: Mutex<Option<Client>>,
     settings: Mutex<Settings>,
@@ -43,9 +43,7 @@ fn spawn_audio_thread() -> Sender<AudioCommand> {
                         println!("Rust: Не удалось декодировать аудио");
                     }
                 }
-                Ok(AudioCommand::SetVolume(vol)) => {
-                    player.set_volume(vol);
-                }
+                Ok(AudioCommand::SetVolume(vol)) => player.set_volume(vol),
                 Ok(AudioCommand::Pause) => player.pause(),
                 Ok(AudioCommand::Resume) => player.play(),
                 Ok(AudioCommand::Seek(secs)) => {
@@ -120,6 +118,41 @@ async fn play_yandex_track(track_id: String, state: tauri::State<'_, AppState>) 
 }
 
 #[tauri::command]
+async fn search_soundcloud(query: String) -> Result<Vec<serde_json::Value>, String> {
+    providers::soundcloud::search_tracks(&query).await
+}
+
+#[tauri::command]
+async fn play_soundcloud_track(track_id: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let bytes = providers::soundcloud::get_track_bytes(&track_id).await?;
+    
+    state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
+    Ok("Играет SoundCloud трек".to_string())
+}
+
+#[tauri::command]
+async fn import_soundcloud_playlist(app_handle: tauri::AppHandle, url: String) -> Result<Vec<serde_json::Value>, String> {
+    providers::soundcloud::get_playlist_tracks(&url, |count, track| {
+        let _ = app_handle.emit("sc-import-progress", serde_json::json!({
+            "count": count,
+            "track": track
+        }));
+    }).await
+}
+
+#[tauri::command]
+async fn search_youtube(query: String) -> Result<Vec<serde_json::Value>, String> {
+    providers::youtube::search_tracks(&query).await
+}
+
+#[tauri::command]
+async fn play_youtube_track(track_id: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let bytes = providers::youtube::get_track_bytes(&track_id).await?;
+    state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
+    Ok("Играет YouTube трек".to_string())
+}
+
+#[tauri::command]
 fn pause_audio(state: tauri::State<AppState>) -> Result<(), String> {
     state.audio_tx.send(AudioCommand::Pause).map_err(|e| e.to_string())?;
     Ok(())
@@ -148,6 +181,12 @@ fn get_current_position(state: tauri::State<AppState>) -> Result<f64, String> {
 }
 
 #[tauri::command]
+fn set_volume(volume: f32, state: tauri::State<AppState>) -> Result<(), String> {
+    state.audio_tx.send(AudioCommand::SetVolume(volume)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 fn load_settings(state: tauri::State<'_, AppState>) -> Result<Settings, String> {
     let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
     Ok(settings)
@@ -155,7 +194,7 @@ fn load_settings(state: tauri::State<'_, AppState>) -> Result<Settings, String> 
 
 #[tauri::command]
 fn save_settings(new_settings: Settings, state: tauri::State<'_, AppState>) -> Result<(), String> {
-    settings::save_settings_to_file(&new_settings)?;
+    save_settings_to_file(&new_settings)?;
     
     let mut settings_guard = state.settings.lock().map_err(|e| e.to_string())?;
     *settings_guard = new_settings.clone();
@@ -166,27 +205,74 @@ fn save_settings(new_settings: Settings, state: tauri::State<'_, AppState>) -> R
             *client_guard = Some(client);
         }
     }
-    
     Ok(())
 }
-
 #[tauri::command]
-async fn search_soundcloud(query: String) -> Result<Vec<serde_json::Value>, String> {
-    providers::soundcloud::search_tracks(&query).await
-}
-
-#[tauri::command]
-async fn play_soundcloud_track(track_id: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
-    let bytes = providers::soundcloud::get_track_bytes(&track_id).await?;
-    
+fn play_local_file(path: String, state: tauri::State<AppState>) -> Result<String, String> {
+    // Читаем файл и отправляем в аудио-поток
+    let bytes = std::fs::read(&path).map_err(|e| format!("Ошибка чтения файла: {}", e))?;
     state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
-    Ok("Играет SoundCloud трек".to_string())
+    Ok("Играет локальный файл".to_string())
 }
 
 #[tauri::command]
-fn set_volume(volume: f32, state: tauri::State<AppState>) -> Result<(), String> {
-    state.audio_tx.send(AudioCommand::SetVolume(volume)).map_err(|e| e.to_string())?;
-    Ok(())
+async fn search_all(query: String, state: tauri::State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let use_yandex = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.filter_yandex
+    };
+    let use_audius = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.filter_audius
+    };
+    let use_soundcloud = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.filter_soundcloud
+    };
+    let use_youtube = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.filter_youtube
+    };
+
+    let mut results = Vec::new();
+
+    if use_yandex {
+        let client = {
+            let guard = state.ym_client.lock().map_err(|e| e.to_string())?;
+            guard.as_ref().cloned()
+        };
+        if let Some(client) = client {
+            if let Ok(res) = providers::yandex::search_tracks(&client, &query).await {
+                results.extend(res);
+            }
+        }
+    }
+
+    if use_audius {
+        let api_key = {
+            let settings = state.settings.lock().map_err(|e| e.to_string())?;
+            settings.token_audius.clone()
+        };
+        if !api_key.is_empty() {
+            if let Ok(res) = providers::audius::search_tracks(&query, &api_key).await {
+                results.extend(res);
+            }
+        }
+    }
+
+    if use_soundcloud {
+        if let Ok(res) = providers::soundcloud::search_tracks(&query).await {
+            results.extend(res);
+        }
+    }
+
+    if use_youtube {
+    if let Ok(res) = providers::youtube::search_tracks(&query).await {
+        results.extend(res);
+    }
+}
+
+    Ok(results)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -196,7 +282,7 @@ pub fn run() {
 
     let audio_tx = spawn_audio_thread();
 
-    let settings = settings::load_settings_from_file();
+    let settings = load_settings_from_file();
     
     let ym_client = if !settings.token_yandex.is_empty() {
         Client::builder().token(settings.token_yandex.clone()).build().ok()
@@ -215,12 +301,15 @@ pub fn run() {
             search_yandex, play_yandex_track,
             search_soundcloud, play_soundcloud_track,
             pause_audio, resume_audio,
-            seek_audio, get_current_position,
+            seek_audio, get_current_position, set_volume,
             search_audius, play_audius_track,
             load_settings, save_settings,
-            set_volume,
-            media_lib::set_media_lib,
-            media_lib::copy_dir_to_ml
+            media_lib::set_media_lib,    // <-- путь
+            media_lib::copy_dir_to_ml,   // <-- путь
+            media_lib::get_local_tracks,
+            play_local_file, search_all,
+            play_youtube_track, search_youtube,
+            import_soundcloud_playlist,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

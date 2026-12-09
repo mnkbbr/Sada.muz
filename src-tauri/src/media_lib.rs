@@ -1,14 +1,15 @@
 use walkdir::WalkDir;
 use std::{fs::{self, create_dir_all}, path::PathBuf};
 use crate::settings::{load_settings_from_file, save_settings_to_file};
-
+use crate::AppState;
 
 #[tauri::command]
-pub fn set_media_lib(path : PathBuf) -> Result<(), String> {
-    create_dir_all(&path).map_err(|er| return format!("cannot create this dir: {}", er.to_string()))?;
-    let mut cfg = load_settings_from_file();
+pub fn set_media_lib(path: PathBuf, state: tauri::State<'_, AppState>) -> Result<(), String> {
+    create_dir_all(&path).map_err(|er| format!("cannot create this dir: {}", er))?;
+    let mut cfg = state.settings.lock().map_err(|e| e.to_string())?;
     cfg.media_lib_dir = path;
-    save_settings_to_file(&cfg)  
+    save_settings_to_file(&cfg)?;
+    Ok(())
 }
 pub fn get_media_lib() -> PathBuf {
     let cfg = load_settings_from_file();
@@ -112,4 +113,39 @@ pub fn copy_dir_to_ml(path : PathBuf) -> Result<Vec<(PathBuf,String)>, String> {
 
 Ok(unsuitable_file)
 
+}
+
+
+//Достает треки из папки
+#[tauri::command]
+pub fn get_local_tracks() -> Result<Vec<serde_json::Value>, String> {
+    let ml = load_settings_from_file().media_lib_dir;
+    if !ml.exists() {
+        return Ok(Vec::new());
+    }
+
+    let mut tracks = Vec::new();
+    for entry in WalkDir::new(&ml) {
+        let entry = entry.map_err(|e| format!("Ошибка чтения папки: {}", e))?;
+        if entry.path().is_file() && valid_extension(&entry.path().to_path_buf()) {
+            let path = entry.path();
+            let file_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Unknown").to_string();
+            
+            let (artist, title) = if let Some(pos) = file_name.find(" - ") {
+                (file_name[..pos].to_string(), file_name[pos+3..].to_string())
+            } else {
+                ("Unknown".to_string(), file_name)
+            };
+
+            tracks.push(serde_json::json!({
+                "title": title,
+                "artist": artist,
+                "file_path": path.to_str().unwrap_or(""),
+                "source": "local",
+                "duration": "0:00",
+                "cover_url": ""
+            }));
+        }
+    }
+    Ok(tracks)
 }

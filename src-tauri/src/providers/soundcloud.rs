@@ -1,11 +1,14 @@
-use std::process::Command;
+use std::process::{Command, Stdio};
 use serde_json::Value;
+use std::io::{BufRead, BufReader};
+use tauri::Emitter; // Для отправки событий на фронтенд
 
 pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String> {
     let output = Command::new("C:\\bin\\yt-dlp.exe")
         .args(&[
             "--dump-json",
             "--flat-playlist",
+            "--no-warnings",
             &format!("scsearch5:{}", query)
         ])
         .output()
@@ -35,12 +38,94 @@ pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String
                 "artist": artist,
                 "cover_url": "",
                 "stream_url": url,
-                "duration": duration_str, // <-- строка М:СС
+                "duration": duration_str,
                 "source": "soundcloud"
             }));
         }
     }
 
+    Ok(results)
+}
+
+// Импорт плейлиста по ссылкеuse std::io::{BufRead, BufReader};
+
+
+pub async fn get_playlist_tracks<F>(url: &str, mut on_track: F) -> Result<Vec<serde_json::Value>, String> 
+where 
+    F: FnMut(usize, serde_json::Value) // Колбэк: (номер трека, данные трека)
+{
+    let mut child = Command::new("C:\\bin\\yt-dlp.exe")
+        .args(&[
+            "--dump-json",
+            "--ignore-errors",
+            "--no-warnings",
+            url
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null()) 
+        .spawn()
+        .map_err(|e| format!("Не удалось запустить yt-dlp: {}", e))?;
+
+    let stdout = child.stdout.take().ok_or("Не удалось получить stdout")?;
+    let reader = BufReader::new(stdout);
+    let mut results = Vec::new();
+    let mut count = 0;
+
+    for line in reader.lines() {
+        if let Ok(line_str) = line {
+            if line_str.trim().is_empty() { continue; }
+            
+            if let Ok(json) = serde_json::from_str::<Value>(&line_str) {
+                count += 1;
+
+                // Берем ссылку
+                let webpage_url = json["webpage_url"].as_str()
+                    .or_else(|| json["url"].as_str())
+                    .unwrap_or("").to_string();
+                
+                if webpage_url.is_empty() { continue; }
+
+                // Берем нормальное название
+                let title = json["title"].as_str()
+                    .unwrap_or("Без названия")
+                    .to_string();
+
+                // Берем исполнителя
+                let artist = json["uploader"].as_str()
+                    .or_else(|| json["channel"].as_str())
+                    .or_else(|| json["creator"].as_str())
+                    .unwrap_or("Неизвестный исполнитель")
+                    .to_string();
+
+                // Берем обложку (thumbnail)
+                let cover_url = json["thumbnail"].as_str()
+                    .or_else(|| json["thumbnails"].as_array().and_then(|a| a.last()).and_then(|t| t["url"].as_str()))
+                    .unwrap_or("").to_string();
+
+                // Берем длительность
+                let duration_str = if let Some(secs) = json["duration"].as_f64() {
+                    format!("{}:{:02}", secs as u64 / 60, secs as u64 % 60)
+                } else {
+                    json["duration_string"].as_str().unwrap_or("0:00").to_string()
+                };
+
+                let track_json = serde_json::json!({
+                    "title": title,
+                    "artist": artist,
+                    "cover_url": cover_url,
+                    "stream_url": webpage_url,
+                    "duration": duration_str,
+                    "source": "soundcloud"
+                });
+
+                // Вызываем колбэк для отправки события на фронтенд
+                on_track(count, track_json.clone());
+                results.push(track_json);
+            }
+        }
+    }
+
+    let _ = child.wait();
     Ok(results)
 }
 
