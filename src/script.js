@@ -141,7 +141,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    window.performSearch = async function(query) {
+        window.performSearch = async function(query) {
         if (!invoke || !query) return;
         try {
             const allResults = await invoke('search_all', { query: query });
@@ -305,6 +305,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         downloadedPlaylist.tracks = [];
 
+        // Очищаем его треки (чтобы не дублировались)
+        downloadedPlaylist.tracks = [];
+
+        // Добавляем локальные треки в плейлист
         localTracks.forEach(track => {
             downloadedPlaylist.tracks.push({
                 title: track.title,
@@ -722,6 +726,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // ==========================================
+<<<<<<< HEAD
     // 16. МОДАЛЬНОЕ ОКНО ВЫБОРА ПЛЕЙЛИСТА (ИМПОРТ)
     // ==========================================
     const importModal = document.getElementById('import-platform-modal');
@@ -833,6 +838,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ==========================================
     // 18. СТАРТ
+=======
+    // 16. СТАРТ
+>>>>>>> 2cd5c9069dd4b72c039dbd4dc0d9c44f8eaa1648
     // ==========================================
     startPositionTracking();
     loadSettings();
