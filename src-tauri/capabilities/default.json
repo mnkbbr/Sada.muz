@@ -19,6 +19,12 @@
   "allow-play-soundcloud-track",
   "allow-seek-audio",
   "allow-get-current-position",
-  "allow-set-volume"
+  "allow-set-volume",
+  "allow-set-media-lib",
+  "allow-copy-dir-to-ml",
+  "allow-get-local-tracks",
+  "allow-search-all",
+  "allow-search-youtube",
+  "allow-play-youtube-track"
   ]
 }

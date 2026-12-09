@@ -21,10 +21,6 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
                     Моя музыка
                 </li>
-                <li data-target="downloads-tab">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    Загрузки
-                </li>
                 <li data-target="settings-tab">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px;"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                     Настройки
@@ -69,7 +65,6 @@
                     <div class="playlists-grid" id="playlists-grid"></div>
 
                     <!-- Скачанные треки (пока оставим) -->
-                    <h2 style="margin-top: 3rem; margin-bottom: 1.5rem; font-size: 1.5rem; font-weight: 600;">Скачанные треки</h2>
                     <div class="library-grid"></div>
                 </div>
 
@@ -93,61 +88,59 @@
                 </div>
             </section>
             
-            <!-- ЭКРАН 3: ЗАГРУЗКИ -->
-            <section id="downloads-tab" class="tab-content">
-                <h1>Активные <span>загрузки</span></h1>
-                
-                <div class="download-list">
-                    <!-- Загрузка 1 (в процессе) - оставил для визуала -->
-                    <div class="download-item">
-                        <div class="track-item-cover">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 24px; height: 24px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                        </div>
-                        <div class="download-info">
-                            <h4>In the End — Linkin Park</h4>
-                            <div class="download-progress-wrapper">
-                                <div class="download-bar-bg">
-                                    <div class="download-bar-fill" style="width: 45%;"></div>
-                                </div>
-                                <span class="download-percent">45%</span>
-                            </div>
-                        </div>
-                    </div>
-                
-                    <!-- Загрузка 2 (завершена) - оставил для визуала -->
-                    <div class="download-item completed">
-                        <div class="track-item-cover">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 24px; height: 24px;"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                        </div>
-                        <div class="download-info">
-                            <h4>Numb — Linkin Park</h4>
-                            <div class="download-progress-wrapper">
-                                <div class="download-bar-bg">
-                                    <div class="download-bar-fill" style="width: 100%;"></div>
-                                </div>
-                                <span class="download-percent">Готово</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-            
             <!-- ЭКРАН 4: НАСТРОЙКИ -->
             <section id="settings-tab" class="tab-content">
                 <h1>Настройки <span>приложения</span></h1>
                 
                 <div class="settings-container">
+
                     <!-- Группа 1: Файлы и библиотека -->
                     <div class="settings-group">
                         <h3>Файлы и библиотека</h3>
+                        
+                                                <!-- Строка 1: Главная директория -->
                         <div class="setting-row">
                             <div class="setting-label">
-                                <h4>Папка для музыки</h4>
-                                <p>Сюда будут скачиваться треки</p>
+                                <h4>Главная директория</h4>
+                                <p>Сюда программа будет складывать всю музыку</p>
                             </div>
-                            <input type="text" class="path-input" value="C:\Users\Music\Sada.muz" readonly>
+                            <div style="display: flex; gap: 10px; align-items: center;">
+                                <input type="text" class="path-input" id="media-lib-path" value="C:\Users\trsgd\Music">
+                                <button id="set-media-lib-btn" style="
+                                    background-color: var(--black-soft);
+                                    color: #fff;
+                                    border: 1px solid var(--black-border);
+                                    padding: 0.8rem 1rem;
+                                    border-radius: 8px;
+                                    cursor: pointer;
+                                    font-weight: 600;
+                                    white-space: nowrap;
+                                ">Выбрать</button>
+                            </div>
+                        </div>
+
+                        <!-- Строка 2: Импорт из папки -->
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <h4>Импорт музыки</h4>
+                                <p>Выберите папку, откуда скопировать треки в главную директорию</p>
+                            </div>
+                            <div style="display: flex; gap: 10px; align-items: center;">
+                                <input type="text" class="path-input" id="import-source-path" placeholder="Путь к папке-источнику..." style="width: 200px;">
+                                <button id="import-folder-btn" style="
+                                    background-color: var(--mint-bright);
+                                    color: var(--black-deep);
+                                    border: none;
+                                    padding: 0.8rem 1rem;
+                                    border-radius: 8px;
+                                    cursor: pointer;
+                                    font-weight: 600;
+                                    white-space: nowrap;
+                                ">Импортировать</button>
+                            </div>
                         </div>
                     </div>
+                    
                     <!-- Кнопка сохранения -->
                     <div style="margin-top: 1rem; display: flex; justify-content: flex-end;">
                         <button id="save-settings-btn" style="
@@ -219,6 +212,16 @@
                             </div>
                             <label class="switch">
                                 <input type="checkbox" class="platform-filter" value="audius" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <h4>YouTube Music</h4>
+                                <p>Учитывать при поиске</p>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" class="platform-filter" value="youtube" checked>
                                 <span class="slider"></span>
                             </label>
                         </div>
