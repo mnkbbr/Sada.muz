@@ -1,14 +1,14 @@
 use std::process::{Command, Stdio};
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
-use tauri::Emitter; // Для отправки событий на фронтенд
+use tauri::Emitter;
 
 pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String> {
     let output = Command::new("C:\\bin\\yt-dlp.exe")
         .args(&[
             "--dump-json",
-            "--flat-playlist",
             "--no-warnings",
+            "--flat-playlist",
             &format!("scsearch5:{}", query)
         ])
         .output()
@@ -33,10 +33,30 @@ pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String
             let duration_secs = json["duration"].as_f64().unwrap_or(0.0) as u64;
             let duration_str = format!("{}:{:02}", duration_secs / 60, duration_secs % 60);
 
+            // === ПОИСК ОБЛОЖКИ ===
+            let mut cover_url = String::new();
+            
+            // 1. Пробуем поле thumbnail
+            if let Some(thumb) = json["thumbnail"].as_str() {
+                cover_url = thumb.to_string();
+            } 
+            // 2. Если нет, ищем в массиве thumbnails (берем последний, самый большой)
+            else if let Some(thumbnails) = json["thumbnails"].as_array() {
+                if let Some(last) = thumbnails.last() {
+                    if let Some(url) = last["url"].as_str() {
+                        cover_url = url.to_string();
+                    }
+                }
+            }
+            // 3. Если нет, пробуем artwork_url (иногда встречается)
+            else if let Some(art) = json["artwork_url"].as_str() {
+                cover_url = art.to_string();
+            }
+
             results.push(serde_json::json!({
                 "title": title,
                 "artist": artist,
-                "cover_url": "",
+                "cover_url": cover_url,
                 "stream_url": url,
                 "duration": duration_str,
                 "source": "soundcloud"
@@ -47,12 +67,10 @@ pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String
     Ok(results)
 }
 
-// Импорт плейлиста по ссылкеuse std::io::{BufRead, BufReader};
-
-
+// Импорт плейлиста по ссылке
 pub async fn get_playlist_tracks<F>(url: &str, mut on_track: F) -> Result<Vec<serde_json::Value>, String> 
 where 
-    F: FnMut(usize, serde_json::Value) // Колбэк: (номер трека, данные трека)
+    F: FnMut(usize, serde_json::Value)
 {
     let mut child = Command::new("C:\\bin\\yt-dlp.exe")
         .args(&[
@@ -78,26 +96,23 @@ where
             if let Ok(json) = serde_json::from_str::<Value>(&line_str) {
                 count += 1;
 
-                // Берем ссылку
                 let webpage_url = json["webpage_url"].as_str()
                     .or_else(|| json["url"].as_str())
                     .unwrap_or("").to_string();
                 
                 if webpage_url.is_empty() { continue; }
 
-                // Берем нормальное название
                 let title = json["title"].as_str()
                     .unwrap_or("Без названия")
                     .to_string();
 
-                // Берем исполнителя
                 let artist = json["uploader"].as_str()
                     .or_else(|| json["channel"].as_str())
                     .or_else(|| json["creator"].as_str())
                     .unwrap_or("Неизвестный исполнитель")
                     .to_string();
 
-                // Берем обложку (thumbnail)
+                // Берем обложку
                 let cover_url = json["thumbnail"].as_str()
                     .or_else(|| json["thumbnails"].as_array().and_then(|a| a.last()).and_then(|t| t["url"].as_str()))
                     .unwrap_or("").to_string();
@@ -118,7 +133,6 @@ where
                     "source": "soundcloud"
                 });
 
-                // Вызываем колбэк для отправки события на фронтенд
                 on_track(count, track_json.clone());
                 results.push(track_json);
             }

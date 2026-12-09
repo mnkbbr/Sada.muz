@@ -104,11 +104,6 @@ description = "Allow import_soundcloud_playlist"
 commands.allow = ["import_soundcloud_playlist"]
 
 [[permission]]
-identifier = "allow-cache-track"
-description = "Allow cache_track"
-commands.allow = ["cache_track"]
-
-[[permission]]
 identifier = "allow-make-cache-permanent"
 description = "Allow make_cache_permanent"
 commands.allow = ["make_cache_permanent"]

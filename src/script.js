@@ -146,6 +146,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let currentTrackIndex = -1; 
     let isShuffle = false;
     let isRepeat = false;
+    let isPlaylistGridView = false; 
 
     function updatePlayButton() {
         if (isPlaying) {
@@ -175,7 +176,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // ==========================================
-    // 4. ПОИСК (С УЧЕТОМ ФИЛЬТРОВ)
+    // 4. ПОИСК
     // ==========================================
     const searchInput = document.getElementById('search-input');
     if (searchInput) {
@@ -267,58 +268,13 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     function attachSearchTrackClicks() {
-        const newTrackItems = document.querySelectorAll('.track-item');
+        const newTrackItems = document.querySelectorAll('.track-list .track-item');
         
         newTrackItems.forEach(item => {
             item.addEventListener('click', async () => {
-                currentTrackIndex = parseInt(item.getAttribute('data-index'));
-                
-                const title = item.querySelector('h4').innerText;
-                const artist = item.querySelector('p').innerText;
-                const imgElement = item.querySelector('.track-item-cover img');
-                const source = item.getAttribute('data-source');
-                const durationStr = item.getAttribute('data-duration');
-                
-                if (durationStr && durationStr.includes(':')) {
-                    const [mins, secs] = durationStr.split(':');
-                    currentTrackDuration = parseInt(mins) * 60 + parseInt(secs);
-                } else {
-                    currentTrackDuration = 0; 
-                }
-                
-                const totalMins = Math.floor(currentTrackDuration / 60);
-                const totalSecs = Math.floor(currentTrackDuration % 60);
-                totalTimeEl.innerText = `${totalMins}:${totalSecs.toString().padStart(2, '0')}`;
-                
-                currentTrackSource = item.getAttribute('data-id');
-                
-                playerTrackTitle.innerText = title;
-                playerTrackArtist.innerText = artist;
-                if (imgElement) {
-                    playerCover.innerHTML = `<img src="${imgElement.src}" alt="Cover">`;
-                } else {
-                    playerCover.innerHTML = '🎵';
-                }
-
-                document.querySelectorAll('.playing-indicator').forEach(ind => ind.classList.remove('active'));
-                item.querySelector('.playing-indicator').classList.add('active');
-
-                isPlaying = true;
-                updatePlayButton();
-
-                if (invoke) {
-                    if (source === 'yandex') {
-                        invoke('play_yandex_track', { trackId: currentTrackSource, title: title }).catch(err => showAlert(err, "Ошибка"));
-                    } else if (source === 'audius') {
-                        invoke('play_audius_track', { trackId: currentTrackSource, title: title }).catch(err => showAlert(err, "Ошибка"));
-                    } else if (source === 'soundcloud') {
-                        invoke('play_soundcloud_track', { trackId: currentTrackSource, title: title }).catch(err => showAlert(err, "Ошибка"));
-                    } else if (source === 'local') {
-                        invoke('play_local_file', { path: currentTrackSource }).catch(err => showAlert(err, "Ошибка"));
-                    } else if (source === 'youtube') {
-                        invoke('play_youtube_track', { trackId: currentTrackSource, title: title }).catch(err => showAlert(err, "Ошибка"));
-                    }
-                }
+                const index = parseInt(item.getAttribute('data-index'));
+                if (currentPlaylist.length === 0) return;
+                playTrackByIndex(index, false); // false = из поиска (временный кэш)
             });
         });
     }
@@ -358,7 +314,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // ==========================================
-    // 7. ПРОГРЕСС-БАР И ПЕРЕМОТКА (ПЛЕЕР)
+    // 7. ПРОГРЕСС-БАР И ПЕРЕМОТКА
     // ==========================================
     const progressBar = document.getElementById('progress-bar');
     const progressFill = document.getElementById('progress-fill');
@@ -385,9 +341,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     progressFill.style.width = '0%';
                 }
-            } catch (e) {
-                // Игнорируем ошибки
-            }
+            } catch (e) {}
         }, 1000);
     }
 
@@ -404,7 +358,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 8. ПЕРЕКЛЮЧЕНИЕ ТРЕКОВ (NEXT/PREV)
+    // 8. NEXT / PREV
     // ==========================================
     const prevBtn = document.querySelector('.controls-buttons .control-btn:first-child');
     const nextBtn = document.querySelector('.controls-buttons .control-btn:last-child');
@@ -416,7 +370,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (newIndex < 0) {
                 newIndex = isRepeat ? currentPlaylist.length - 1 : 0;
             }
-            playTrackByIndex(newIndex);
+            playTrackByIndex(newIndex, isPlaylistGridView);
         });
     }
 
@@ -432,15 +386,33 @@ document.addEventListener('DOMContentLoaded', () => {
                     newIndex = isRepeat ? 0 : currentPlaylist.length - 1;
                 }
             }
-            playTrackByIndex(newIndex);
+            playTrackByIndex(newIndex, isPlaylistGridView);
         });
     }
 
-    async function playTrackByIndex(index) {
+    // === ОКОНЧАНИЕ ТРЕКА ===
+    if (window.__TAURI__?.event) {
+        window.__TAURI__.event.listen('track-ended', () => {
+            console.log("Трек закончился, переключаем...");
+            if (isRepeat) {
+                playTrackByIndex(currentTrackIndex, isPlaylistGridView);
+                return;
+            }
+            if (currentTrackIndex + 1 >= currentPlaylist.length) {
+                console.log("Плейлист закончился");
+                return; 
+            }
+            playTrackByIndex(currentTrackIndex + 1, isPlaylistGridView);
+        });
+    }
+
+    // isPermanent: true - если играем из плейлиста (делаем perm), false - из поиска (temp)
+    async function playTrackByIndex(index, isPermanent = false) {
         if (index < 0 || index >= currentPlaylist.length) return;
 
         const track = currentPlaylist[index];
         currentTrackIndex = index;
+        currentTrackSource = track.stream_url;
 
         playerTrackTitle.innerText = track.title;
         playerTrackArtist.innerText = track.artist;
@@ -473,17 +445,33 @@ document.addEventListener('DOMContentLoaded', () => {
         updatePlayButton();
 
         if (invoke) {
+            // Если трек из плейлиста, делаем его постоянным в кэше
+            if (isPermanent && track.source !== 'local' && track.stream_url) {
+                try {
+                    await invoke('make_cache_permanent', { 
+                        trackId: track.stream_url, 
+                        source: track.source,
+                        title: track.title
+                    });
+                } catch (e) {
+                    console.warn("Не удалось сделать кэш постоянным:", e);
+                }
+            }
+
+            // Воспроизведение
             const source = track.source;
             const trackId = track.stream_url;
             const title = track.title;
             if (source === 'yandex') {
-                invoke('play_yandex_track', { trackId, title });
+                invoke('play_yandex_track', { trackId, title }).catch(err => showAlert(err, "Ошибка"));
             } else if (source === 'audius') {
-                invoke('play_audius_track', { trackId, title });
+                invoke('play_audius_track', { trackId, title }).catch(err => showAlert(err, "Ошибка"));
             } else if (source === 'soundcloud') {
-                invoke('play_soundcloud_track', { trackId, title });
+                invoke('play_soundcloud_track', { trackId, title }).catch(err => showAlert(err, "Ошибка"));
             } else if (source === 'local') {
-                invoke('play_local_file', { path: trackId });
+                invoke('play_local_file', { path: trackId }).catch(err => showAlert(err, "Ошибка"));
+            } else if (source === 'youtube') {
+                invoke('play_youtube_track', { trackId, title }).catch(err => showAlert(err, "Ошибка"));
             }
         }
     }
@@ -553,106 +541,90 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderPlaylists() {
-    const grid = document.getElementById('playlists-grid');
-    if (!grid) return;
-    
-    grid.innerHTML = '';
-    
-    playlists.forEach((playlist, index) => {
-        const card = document.createElement('div');
-        card.className = 'playlist-card';
-        card.style.position = 'relative';
-        card.innerHTML = `
-            <div class="playlist-cover">
-                ${playlist.cover ? `<img src="${playlist.cover}" alt="Cover">` : '🎵'}
-            </div>
-            <div class="playlist-name">${playlist.name}</div>
-            <div class="playlist-count">${getTrackCountText(playlist.tracks.length)}</div>
-            
-            <!-- Кнопки управления с SVG -->
-            <div style="position: absolute; top: 10px; right: 10px; display: flex; gap: 5px;">
-                <button class="edit-playlist-btn" data-index="${index}" style="
-                    background: rgba(0,0,0,0.6); border: none; border-radius: 6px; 
-                    color: #fff; cursor: pointer; padding: 6px; display: flex; align-items: center; justify-content: center;
-                    transition: background 0.2s;
-                " onmouseover="this.style.background='rgba(255,255,255,0.2)'" onmouseout="this.style.background='rgba(0,0,0,0.6)'">
-                    <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                    </svg>
-                </button>
-                
-                <button class="delete-playlist-btn" data-index="${index}" style="
-                    background: rgba(0,0,0,0.6); border: none; border-radius: 6px; 
-                    color: #ff4d4d; cursor: pointer; padding: 6px; display: flex; align-items: center; justify-content: center;
-                    transition: background 0.2s;
-                " onmouseover="this.style.background='rgba(255,255,255,0.2)'" onmouseout="this.style.background='rgba(0,0,0,0.6)'">
-                    <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="3 6 5 6 21 6"></polyline>
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                        <line x1="10" y1="11" x2="10" y2="17"></line>
-                        <line x1="14" y1="11" x2="14" y2="17"></line>
-                    </svg>
-                </button>
-            </div>
-        `;
+        const grid = document.getElementById('playlists-grid');
+        if (!grid) return;
         
-        card.addEventListener('click', (e) => {
-            if (!e.target.closest('button')) {
-                openPlaylistView(playlist);
-            }
-        });
+        grid.innerHTML = '';
+        
+        playlists.forEach((playlist, index) => {
+            const card = document.createElement('div');
+            card.className = 'playlist-card';
+            card.style.position = 'relative';
+            card.innerHTML = `
+                <div class="playlist-cover">
+                    ${playlist.cover ? `<img src="${playlist.cover}" alt="Cover">` : '🎵'}
+                </div>
+                <div class="playlist-name">${playlist.name}</div>
+                <div class="playlist-count">${getTrackCountText(playlist.tracks.length)}</div>
+                
+                <div style="position: absolute; top: 10px; right: 10px; display: flex; gap: 5px;">
+                    <button class="edit-playlist-btn" data-index="${index}" style="background: rgba(0,0,0,0.6); border: none; border-radius: 6px; color: #fff; cursor: pointer; padding: 6px; display: flex; align-items: center; justify-content: center; transition: background 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.2)'" onmouseout="this.style.background='rgba(0,0,0,0.6)'">
+                        <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                        </svg>
+                    </button>
+                    <button class="delete-playlist-btn" data-index="${index}" style="background: rgba(0,0,0,0.6); border: none; border-radius: 6px; color: #ff4d4d; cursor: pointer; padding: 6px; display: flex; align-items: center; justify-content: center; transition: background 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.2)'" onmouseout="this.style.background='rgba(0,0,0,0.6)'">
+                        <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                            <line x1="10" y1="11" x2="10" y2="17"></line>
+                            <line x1="14" y1="11" x2="14" y2="17"></line>
+                        </svg>
+                    </button>
+                </div>
+            `;
+            
+            card.addEventListener('click', (e) => {
+                if (!e.target.closest('button')) {
+                    openPlaylistView(playlist);
+                }
+            });
 
-        const editBtn = card.querySelector('.edit-playlist-btn');
-        editBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            const newName = await showPrompt("Новое название плейлиста:", playlist.name, "Переименовать");
-            if (newName && newName.trim()) {
-                playlist.name = newName.trim();
-                renderPlaylists();
-                await savePlaylistsToDisk();
-            }
-        });
+            const editBtn = card.querySelector('.edit-playlist-btn');
+            editBtn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const newName = await showPrompt("Новое название плейлиста:", playlist.name, "Переименовать");
+                if (newName && newName.trim()) {
+                    playlist.name = newName.trim();
+                    renderPlaylists();
+                    await savePlaylistsToDisk();
+                }
+            });
 
-        const deleteBtn = card.querySelector('.delete-playlist-btn');
-        deleteBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            const confirm = await showPrompt(`Вы уверены, что хотите удалить плейлист "${playlist.name}"? Напишите "ДА" для подтверждения:`, "", "Удаление");
-            if (confirm && confirm.toUpperCase() === "ДА") {
-                // 1. Собираем ID треков, которые есть в других плейлистах
-                const otherTracks = new Set();
-                playlists.forEach((pl, idx) => {
-                    if (idx !== index) {
-                        pl.tracks.forEach(t => {
-                            if (t.stream_url) otherTracks.add(t.stream_url);
-                        });
-                    }
-                });
-
-                // 2. Удаляем кэш для треков, которые больше нигде не используются
-                for (const track of playlist.tracks) {
-                    if (track.source && track.source !== 'local' && track.stream_url && !otherTracks.has(track.stream_url)) {
-                        try {
-                            await invoke('revert_cache_to_temp', { 
-                                trackId: track.stream_url, 
-                                source: track.source 
+            const deleteBtn = card.querySelector('.delete-playlist-btn');
+            deleteBtn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const confirm = await showPrompt(`Вы уверены, что хотите удалить плейлист "${playlist.name}"? Напишите "ДА" для подтверждения:`, "", "Удаление");
+                if (confirm && confirm.toUpperCase() === "ДА") {
+                    const otherTracks = new Set();
+                    playlists.forEach((pl, idx) => {
+                        if (idx !== index) {
+                            pl.tracks.forEach(t => {
+                                if (t.stream_url) otherTracks.add(t.stream_url);
                             });
-                        } catch (e) {
-                            console.warn("Не удалось удалить кэш:", e);
+                        }
+                    });
+
+                    for (const track of playlist.tracks) {
+                        if (track.source && track.source !== 'local' && track.stream_url && !otherTracks.has(track.stream_url)) {
+                            try {
+                                await invoke('revert_cache_to_temp', { trackId: track.stream_url, source: track.source });
+                            } catch (e) {
+                                console.warn("Не удалось вернуть кэш в temp:", e);
+                            }
                         }
                     }
+
+                    playlists.splice(index, 1);
+                    renderPlaylists();
+                    await savePlaylistsToDisk();
                 }
+            });
 
-                // 3. Удаляем сам плейлист
-                playlists.splice(index, 1);
-                renderPlaylists();
-                await savePlaylistsToDisk();
-            }
+            grid.appendChild(card);
         });
-
-        grid.appendChild(card);
-    });
-} 
+    }
 
     document.getElementById('create-playlist-btn')?.addEventListener('click', async () => {
         const name = await showPrompt("Введите название плейлиста:", "", "Новый плейлист");
@@ -681,100 +653,95 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function openPlaylistView(playlist) {
-    const playlistsView = document.getElementById('playlists-view');
-    const detailView = document.getElementById('playlist-detail-view');
-    const detailTitle = document.getElementById('playlist-detail-title');
-    const detailTracks = document.getElementById('playlist-detail-tracks');
+        const playlistsView = document.getElementById('playlists-view');
+        const detailView = document.getElementById('playlist-detail-view');
+        const detailTitle = document.getElementById('playlist-detail-title');
+        const detailTracks = document.getElementById('playlist-detail-tracks');
+        const toggleBtn = document.getElementById('view-toggle-btn');
+        const iconList = document.getElementById('view-icon-list');
+        const iconGrid = document.getElementById('view-icon-grid');
 
-    if (!playlistsView || !detailView || !detailTitle || !detailTracks) return;
+        if (!playlistsView || !detailView || !detailTitle || !detailTracks) return;
 
-    playlistsView.style.display = 'none';
-    detailView.style.display = 'block';
-
-    detailTitle.innerText = playlist.name;
-    detailTracks.innerHTML = '';
-
-    if (playlist.tracks.length === 0) {
-        detailTracks.innerHTML = '<p style="color: var(--text-muted); text-align: center; margin-top: 2rem;">Плейлист пуст. Добавьте треки из поиска.</p>';
-        return;
-    }
-
-    playlist.tracks.forEach((track, index) => {
-        const trackHTML = `
-            <div class="track-item" data-id="${track.stream_url}" data-source="${track.source}" data-duration="${track.duration || 0}" data-index="${index}">
-                <div class="playing-indicator"><span></span><span></span><span></span></div>
-                <div class="track-item-cover">
-                    ${track.cover_url ? `<img src="${track.cover_url}" alt="Cover">` : '🎵'}
-                </div>
-                <div class="track-item-info">
-                    <h4>${track.title} <span class="track-source">${track.source || ''}</span></h4>
-                    <p>${track.artist}</p>
-                </div>
-                <div class="track-item-duration">${track.duration || ''}</div>
-                <button class="delete-track-btn" data-index="${index}" style="background: transparent; border: none; color: #ff4d4d; font-size: 1.2rem; cursor: pointer; margin-left: auto; padding: 10px;">✖</button>
-            </div>
-        `;
-        detailTracks.insertAdjacentHTML('beforeend', trackHTML);
-    });
-
-    detailTracks.querySelectorAll('.track-item').forEach((item, index) => {
-        item.addEventListener('click', async (e) => {
-            if (e.target.classList.contains('delete-track-btn')) return;
-            
-            const track = playlist.tracks[index];
-            currentTrackSource = track.stream_url;
-            playerTrackTitle.innerText = track.title;
-            playerTrackArtist.innerText = track.artist;
-            if (track.cover_url) {
-                playerCover.innerHTML = `<img src="${track.cover_url}" alt="Cover">`;
+        if (toggleBtn) {
+            if (isPlaylistGridView) {
+                iconList.style.display = 'none';
+                iconGrid.style.display = 'block';
+                detailTracks.classList.add('grid-view');
             } else {
-                playerCover.innerHTML = '🎵';
+                iconList.style.display = 'block';
+                iconGrid.style.display = 'none';
+                detailTracks.classList.remove('grid-view');
             }
-            isPlaying = true;
-            updatePlayButton();
 
-            if (invoke) {
-                if (track.source === 'yandex') {
-                    invoke('play_yandex_track', { trackId: track.stream_url, title: track.title });
-                } else if (track.source === 'audius') {
-                    invoke('play_audius_track', { trackId: track.stream_url, title: track.title });
-                } else if (track.source === 'soundcloud') {
-                    invoke('play_soundcloud_track', { trackId: track.stream_url, title: track.title });
-                } else if (track.source === 'local') {
-                    invoke('play_local_file', { path: track.stream_url });
-                }
-            }
+            toggleBtn.onclick = () => {
+                isPlaylistGridView = !isPlaylistGridView;
+                openPlaylistView(playlist); 
+            };
+        }
+
+        playlistsView.style.display = 'none';
+        detailView.style.display = 'block';
+
+        detailTitle.innerText = playlist.name;
+        detailTracks.innerHTML = '';
+
+        if (playlist.tracks.length === 0) {
+            detailTracks.innerHTML = '<p style="color: var(--text-muted); text-align: center; margin-top: 2rem;">Плейлист пуст. Добавьте треки из поиска.</p>';
+            return;
+        }
+
+        playlist.tracks.forEach((track, index) => {
+            const trackHTML = `
+                <div class="track-item" data-id="${track.stream_url}" data-source="${track.source}" data-duration="${track.duration || 0}" data-index="${index}">
+                    <div class="playing-indicator"><span></span><span></span><span></span></div>
+                    <div class="track-item-cover">
+                        ${track.cover_url ? `<img src="${track.cover_url}" alt="Cover">` : '🎵'}
+                    </div>
+                    <div class="track-item-info">
+                        <h4>${track.title} <span class="track-source">${track.source || ''}</span></h4>
+                        <p>${track.artist}</p>
+                    </div>
+                    <div class="track-item-duration">${track.duration || ''}</div>
+                    <button class="delete-track-btn" data-index="${index}" style="background: transparent; border: none; color: #ff4d4d; font-size: 1.2rem; cursor: pointer; margin-left: auto; padding: 10px;">✖</button>
+                </div>
+            `;
+            detailTracks.insertAdjacentHTML('beforeend', trackHTML);
         });
-    });
 
-    detailTracks.querySelectorAll('.delete-track-btn').forEach(btn => {
-        btn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            const index = parseInt(btn.getAttribute('data-index'));
-            if (index >= 0) {
-                const track = playlist.tracks[index];
-                
-                // Удаляем трек из массива
-                playlist.tracks.splice(index, 1);
-                await savePlaylistsToDisk();
+        currentPlaylist = playlist.tracks;
+        currentTrackIndex = -1;
 
-                // Если это не локальный файл, удаляем кэш
-                if (track.source && track.source !== 'local' && track.stream_url) {
-                    try {
-                        await invoke('revert_cache_to_temp', { 
-                            trackId: track.stream_url, 
-                            source: track.source 
-                        });
-                    } catch (e) {
-                        console.warn("Не удалось удалить кэш:", e);
+        detailTracks.querySelectorAll('.track-item').forEach((item, index) => {
+            item.addEventListener('click', async (e) => {
+                if (e.target.classList.contains('delete-track-btn')) return;
+                playTrackByIndex(index, true); // true = из плейлиста (делаем perm)
+            });
+        });
+
+        detailTracks.querySelectorAll('.delete-track-btn').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const index = parseInt(btn.getAttribute('data-index'));
+                if (index >= 0) {
+                    const track = playlist.tracks[index];
+                    
+                    playlist.tracks.splice(index, 1);
+                    await savePlaylistsToDisk();
+
+                    if (track.source && track.source !== 'local' && track.stream_url) {
+                        try {
+                            await invoke('revert_cache_to_temp', { trackId: track.stream_url, source: track.source });
+                        } catch (e) {
+                            console.warn("Не удалось вернуть кэш в temp:", e);
+                        }
                     }
-                }
 
-                openPlaylistView(playlist); // Перерисовываем
-            }
+                    openPlaylistView(playlist); 
+                }
+            });
         });
-    });
-}
+    }
 
     document.getElementById('back-to-playlists-btn')?.addEventListener('click', () => {
         const playlistsView = document.getElementById('playlists-view');
@@ -803,15 +770,12 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.innerText = `${pl.name} (${getTrackCountText(pl.tracks.length)})`;
             
             btn.addEventListener('click', async () => {
-                // 1. Добавляем трек в плейлист
                 pl.tracks.push(track);
                 renderPlaylists();
                 await savePlaylistsToDisk();
                 
-                // 2. Пытаемся сделать кэш постоянным
                 if (track.source && track.source !== 'local' && track.stream_url) {
                     try {
-                        console.log(`Попытка сделать кэш постоянным: ${track.stream_url}`);
                         await invoke('make_cache_permanent', { 
                             trackId: track.stream_url, 
                             source: track.source,
@@ -822,7 +786,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
 
-                // 3. Показываем сообщение и ЗАКРЫВАЕМ модалку
                 await showAlert(`Трек "${track.title}" добавлен в "${pl.name}"`, "Успех");
                 
                 if (playlistModal) playlistModal.style.display = 'none';
@@ -935,7 +898,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.target === importModal) importModal.style.display = 'none';
     });
 
-    // Обработка выбора платформы
     document.querySelectorAll('.import-source-btn').forEach(btn => {
         btn.addEventListener('click', async () => {
             const platform = btn.getAttribute('data-platform');

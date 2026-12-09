@@ -9,13 +9,24 @@ pub async fn search_tracks(client: &Client, query: &str) -> Result<Vec<serde_jso
     for track in results.track_results() {
         let id_str = track.id.as_ref().map(|i| i.to_string()).unwrap_or_default();
         
-        // Форматируем длительность
-        let duration_str = "3:45".to_string();
+        // 1. Форматируем длительность
+        let duration_ms = track.duration_ms.unwrap_or(0);
+        let duration_secs = duration_ms / 1000;
+        let duration_str = format!("{}:{:02}", duration_secs / 60, duration_secs % 60);
+
+        // 2. Достаем обложку
+        let mut cover_url = String::new();
+        if let Some(cover_uri) = &track.cover_uri {
+            // cover_uri приходит как avatars.yandex.net/get-music-content/...
+            // Меняем %% на 400x400 и добавляем https://
+            let formatted_cover = cover_uri.replace("%%", "400x400");
+            cover_url = format!("https://{}", formatted_cover);
+        }
 
         tracks.push(serde_json::json!({
             "title": track.title.as_deref().unwrap_or("Unknown"),
             "artist": track.artists_name(),
-            "cover_url": "",
+            "cover_url": cover_url,
             "stream_url": id_str,
             "duration": duration_str, // <-- строка М:СС
             "source": "yandex"

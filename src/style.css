@@ -828,3 +828,133 @@ input:checked + .slider:before {
     background: var(--mint-dark);
     border-color: var(--mint-mid);
 }
+
+#playlist-detail-tracks.grid-view {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 1.5rem;
+    margin-top: 2rem;
+}
+
+#playlist-detail-tracks.grid-view .track-item {
+    background-color: var(--black-rich);
+    border: 2px solid var(--black-soft);
+    border-radius: 24px;
+    padding: 1.5rem 1rem 2.5rem 1rem;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    width: 100%;
+}
+
+#playlist-detail-tracks.grid-view .track-item:hover {
+    border-color: var(--mint-mid);
+    transform: translateY(-5px);
+}
+
+/* Квадратная обложка через padding-bottom */
+#playlist-detail-tracks.grid-view .track-item-cover {
+    width: 100%;
+    padding-bottom: 100%; /* Магия квадрата */
+    position: relative;
+    background-color: var(--black-soft);
+    border-radius: 16px;
+    margin-bottom: 1rem;
+    overflow: hidden;
+    border: 2px solid var(--black-border);
+}
+
+/* Контент внутри обложки (картинка или эмодзи) */
+#playlist-detail-tracks.grid-view .track-item-cover img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+#playlist-detail-tracks.grid-view .track-item-cover::before {
+    content: "🎵"; /* Эмодзи, если нет картинки */
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 3rem;
+    z-index: 0;
+}
+
+/* Текст по центру */
+#playlist-detail-tracks.grid-view .track-item-info {
+    width: 100%;
+    text-align: center;
+}
+
+#playlist-detail-tracks.grid-view .track-item-info h4 {
+    font-size: 1rem;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 4px;
+}
+
+#playlist-detail-tracks.grid-view .track-item-info p {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Скрываем источник, чтобы не мешал */
+#playlist-detail-tracks.grid-view .track-source {
+    display: none; 
+}
+
+/* Длительность в правом нижнем углу */
+#playlist-detail-tracks.grid-view .track-item-duration {
+    position: absolute;
+    bottom: 1rem;
+    right: 1rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    background-color: var(--black-soft);
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-weight: 600;
+}
+
+#playlist-detail-tracks.grid-view .playing-indicator {
+    display: none;
+}
+
+/* Кнопка удаления */
+#playlist-detail-tracks.grid-view .delete-track-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background: rgba(0,0,0,0.7) !important;
+    border-radius: 50%;
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    padding: 0;
+    opacity: 0;
+    transition: opacity 0.2s;
+    z-index: 10;
+}
+
+#playlist-detail-tracks.grid-view .track-item:hover .delete-track-btn {
+    opacity: 1;
+}
+
+#playlist-detail-tracks.grid-view .delete-track-btn:hover {
+    background: rgba(255, 77, 77, 0.8) !important;
+}
