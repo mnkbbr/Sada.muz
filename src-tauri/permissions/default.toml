@@ -102,3 +102,28 @@ commands.allow = ["play_youtube_track"]
 identifier = "allow-import-soundcloud-playlist"
 description = "Allow import_soundcloud_playlist"
 commands.allow = ["import_soundcloud_playlist"]
+
+[[permission]]
+identifier = "allow-cache-track"
+description = "Allow cache_track"
+commands.allow = ["cache_track"]
+
+[[permission]]
+identifier = "allow-make-cache-permanent"
+description = "Allow make_cache_permanent"
+commands.allow = ["make_cache_permanent"]
+
+[[permission]]
+identifier = "allow-save-playlists"
+description = "Allow save_playlists"
+commands.allow = ["save_playlists"]
+
+[[permission]]
+identifier = "allow-load-playlists"
+description = "Allow load_playlists"
+commands.allow = ["load_playlists"]
+
+[[permission]]
+identifier = "allow-revert-cache-to-temp"
+description = "Allow revert_cache_to_temp"
+commands.allow = ["revert_cache_to_temp"]

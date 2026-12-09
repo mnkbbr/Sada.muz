@@ -58,6 +58,8 @@ pub async fn get_track_bytes(url: &str) -> Result<Vec<u8>, String> {
             "-o", temp_path_str,
             "--no-playlist",
             "--no-part",
+            "--file-access-retries", "10", 
+            "--retries", "10",             
             url
         ])
         .output()

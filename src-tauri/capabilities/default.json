@@ -26,6 +26,11 @@
   "allow-search-all",
   "allow-search-youtube",
   "allow-play-youtube-track",
-  "allow-import-soundcloud-playlist"
+  "allow-import-soundcloud-playlist",
+  "allow-cache-track",
+  "allow-make-cache-permanent",
+  "allow-save-playlists",
+  "allow-load-playlists",
+  "allow-revert-cache-to-temp"
   ]
 }

@@ -27,6 +27,7 @@ crossbeam-channel = "0.5"
 url = "2.5" # Для работы с URL
 dirs = "5.0.0"
 walkdir = "3.0.0"
+sha2 = "0.10"
 
 [profile.release]
 codegen-units = 1

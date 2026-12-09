@@ -80,11 +80,6 @@
                     </div>
                     
                     <div class="playlists-grid" id="playlists-grid"></div>
-<<<<<<< HEAD
-=======
-
-                    <!-- Скачанные треки (пока оставим) -->
->>>>>>> 2cd5c9069dd4b72c039dbd4dc0d9c44f8eaa1648
                     <div class="library-grid"></div>
                 </div>
 
@@ -106,7 +101,6 @@
                     <div class="track-list" id="playlist-detail-tracks"></div>
                 </div>
             </section>
-<<<<<<< HEAD
 
             <!-- ЭКРАН 3: ИМПОРТ -->
             <section id="import-tab" class="tab-content">
@@ -127,8 +121,6 @@
                     <p id="import-log" style="margin-top: 15px; font-size: 0.9rem; color: var(--text-muted); height: 1.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">...</p>
                 </div>
             </section>
-=======
->>>>>>> 2cd5c9069dd4b72c039dbd4dc0d9c44f8eaa1648
             
             <!-- ЭКРАН 4: НАСТРОЙКИ -->
             <section id="settings-tab" class="tab-content">
@@ -136,17 +128,9 @@
                 
                 <div class="settings-container">
 
-<<<<<<< HEAD
                     <div class="settings-group">
                         <h3>Файлы и библиотека</h3>
                         
-=======
-                    <!-- Группа 1: Файлы и библиотека -->
-                    <div class="settings-group">
-                        <h3>Файлы и библиотека</h3>
-                        
-                                                <!-- Строка 1: Главная директория -->
->>>>>>> 2cd5c9069dd4b72c039dbd4dc0d9c44f8eaa1648
                         <div class="setting-row">
                             <div class="setting-label">
                                 <h4>Главная директория</h4>
@@ -167,10 +151,6 @@
                             </div>
                         </div>
 
-<<<<<<< HEAD
-=======
-                        <!-- Строка 2: Импорт из папки -->
->>>>>>> 2cd5c9069dd4b72c039dbd4dc0d9c44f8eaa1648
                         <div class="setting-row">
                             <div class="setting-label">
                                 <h4>Импорт музыки</h4>
@@ -192,10 +172,6 @@
                         </div>
                     </div>
                     
-<<<<<<< HEAD
-=======
-                    <!-- Кнопка сохранения -->
->>>>>>> 2cd5c9069dd4b72c039dbd4dc0d9c44f8eaa1648
                     <div style="margin-top: 1rem; display: flex; justify-content: flex-end;">
                         <button id="save-settings-btn" style="
                             background-color: var(--mint-bright);
@@ -454,6 +430,28 @@
                 width: 100%;
                 font-weight: 600;
             ">Отмена</button>
+        </div>
+    </div>
+
+        <!-- УНИВЕРСАЛЬНОЕ ОКНО: СООБЩЕНИЕ / ОШИБКА -->
+    <div id="custom-alert-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 2000; justify-content: center; align-items: center;">
+        <div style="background: var(--black-rich); border: 1px solid var(--black-soft); border-radius: 16px; padding: 2rem; width: 400px; max-width: 90%;">
+            <h3 id="custom-alert-title" style="color: #fff; margin-bottom: 1rem; font-size: 1.2rem;">Сообщение</h3>
+            <p id="custom-alert-text" style="color: var(--text-muted); margin-bottom: 1.5rem; line-height: 1.5; word-wrap: break-word;">Текст сообщения</p>
+            <button id="custom-alert-ok-btn" style="background: var(--mint-bright); color: var(--black-deep); border: none; padding: 0.8rem 1.5rem; border-radius: 8px; cursor: pointer; width: 100%; font-weight: 700;">ОК</button>
+        </div>
+    </div>
+
+    <!-- УНИВЕРСАЛЬНОЕ ОКНО: ВВОД ТЕКСТА -->
+    <div id="custom-prompt-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 2000; justify-content: center; align-items: center;">
+        <div style="background: var(--black-rich); border: 1px solid var(--black-soft); border-radius: 16px; padding: 2rem; width: 400px; max-width: 90%;">
+            <h3 id="custom-prompt-title" style="color: #fff; margin-bottom: 1rem; font-size: 1.2rem;">Ввод данных</h3>
+            <p id="custom-prompt-text" style="color: var(--text-muted); margin-bottom: 1rem; font-size: 0.9rem;">Текст вопроса</p>
+            <input type="text" id="custom-prompt-input" style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid var(--black-border); background: var(--black-soft); color: #fff; margin-bottom: 1.5rem; outline: none;">
+            <div style="display: flex; gap: 10px;">
+                <button id="custom-prompt-cancel-btn" style="flex: 1; background: var(--black-soft); color: #fff; border: none; padding: 0.8rem; border-radius: 8px; cursor: pointer; font-weight: 600;">Отмена</button>
+                <button id="custom-prompt-ok-btn" style="flex: 1; background: var(--mint-bright); color: var(--black-deep); border: none; padding: 0.8rem; border-radius: 8px; cursor: pointer; font-weight: 700;">ОК</button>
+            </div>
         </div>
     </div>
 
