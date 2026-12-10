@@ -1,13 +1,14 @@
 mod providers;
+mod secrets;
 mod settings;
 mod media_lib;
 
 use crossbeam_channel::{unbounded, Sender};
-use rodio::{Decoder, DeviceSinkBuilder, Player};
+use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
 use std::io::Cursor;
-use std::sync::Mutex;
 use std::path::PathBuf;
-use std::fs;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use yamuse::Client;
 use settings::{Settings, load_settings_from_file, save_settings_to_file};
 use tauri::{Emitter, Manager};
@@ -25,18 +26,52 @@ pub struct AppState {
     audio_tx: Sender<AudioCommand>,
     ym_client: Mutex<Option<Client>>,
     settings: Mutex<Settings>,
+    play_seq: AtomicU64,
+}
+
+fn is_latest_request(state: &AppState, request_id: u64) -> bool {
+    state.play_seq.load(Ordering::SeqCst) == request_id
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct PlaylistData {
     name: String,
+    #[serde(default)]
     tracks: Vec<serde_json::Value>,
+    #[serde(default)]
+    cover: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct ProviderError {
+    provider: String,
+    message: String,
+}
+
+#[derive(serde::Serialize)]
+struct SearchResponse {
+    tracks: Vec<serde_json::Value>,
+    errors: Vec<ProviderError>,
+}
+
+fn provider_error(provider: &str, message: impl Into<String>) -> ProviderError {
+    ProviderError {
+        provider: provider.to_string(),
+        message: message.into(),
+    }
 }
 
 fn spawn_audio_thread(app_handle: tauri::AppHandle) -> Sender<AudioCommand> {
     let (tx, rx) = unbounded::<AudioCommand>();
     std::thread::spawn(move || {
-        let sink = DeviceSinkBuilder::open_default_sink().expect("Нет аудио");
+        let sink = match DeviceSinkBuilder::open_default_sink() {
+            Ok(sink) => sink,
+            Err(err) => {
+                eprintln!("Rust: аудиоустройство недоступно: {}", err);
+                let _ = app_handle.emit("audio-init-error", err.to_string());
+                return;
+            }
+        };
         let player = Player::connect_new(sink.mixer());
         
         let mut is_currently_playing = false;
@@ -56,7 +91,7 @@ fn spawn_audio_thread(app_handle: tauri::AppHandle) -> Sender<AudioCommand> {
                         player.play();
                         is_currently_playing = true;
                     } else {
-                        println!("Rust: Не удалось декодировать аудио");
+                        let _ = app_handle.emit("playback-error", "Не удалось декодировать аудио");
                         is_currently_playing = false;
                     }
                 }
@@ -76,17 +111,6 @@ fn spawn_audio_thread(app_handle: tauri::AppHandle) -> Sender<AudioCommand> {
         }
     });
     tx
-}
-
-// Вспомогательная функция для проверки, является ли файл аудио
-fn is_audio_file(filename: &str) -> bool {
-    let lower = filename.to_lowercase();
-    lower.ends_with(".mp3") || 
-    lower.ends_with(".m4a") || 
-    lower.ends_with(".opus") || 
-    lower.ends_with(".webm") || 
-    lower.ends_with(".ogg") || 
-    lower.ends_with(".flac")
 }
 
 // --- КОМАНДЫ ---
@@ -113,28 +137,23 @@ async fn search_yandex(query: String, state: tauri::State<'_, AppState>) -> Resu
 }
 
 #[tauri::command]
-async fn play_audius_track(track_id: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
+async fn play_audius_track(track_id: String, title: String, is_permanent: bool, request_id: u64, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let _ = &title;
+    if track_id.trim().is_empty() {
+        return Err("Не удалось определить ссылку на трек".to_string());
+    }
     let media_dir = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
         settings.media_lib_dir.to_string_lossy().to_string()
     };
 
-    let cache_dir = std::path::Path::new(&media_dir).join(".sadamuz_cache");
-    let safe_id = track_id.replace(|c: char| !c.is_alphanumeric() && c != ' ', "_");
-    let temp_prefix = format!("temp_audius_{}", safe_id);
-    let perm_prefix = format!("perm_audius_{}", safe_id);
+    state.play_seq.fetch_max(request_id, Ordering::SeqCst);
 
-    if let Ok(entries) = fs::read_dir(&cache_dir) {
-        for entry in entries.flatten() {
-            if let Some(filename) = entry.file_name().to_str() {
-                if (filename.starts_with(&temp_prefix) || filename.starts_with(&perm_prefix)) 
-                    && is_audio_file(filename) {
-                    
-                    let path = entry.path().to_string_lossy().to_string();
-                    return play_local_file(path, state);
-                }
-            }
+    if let Some(path) = media_lib::find_cached_track(&media_dir, "audius", &track_id, is_permanent) {
+        if !is_latest_request(&state, request_id) {
+            return Ok("Отменено".to_string());
         }
+        return play_local_file(path.to_string_lossy().to_string(), state).await;
     }
 
     let api_key = {
@@ -153,44 +172,62 @@ async fn play_audius_track(track_id: String, state: tauri::State<'_, AppState>) 
         .bytes().await.map_err(|e| e.to_string())?
         .to_vec();
 
-    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &track_id, "audius", &media_dir, false);
+    if !is_latest_request(&state, request_id) {
+        return Ok("Отменено".to_string());
+    }
+
+    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &track_id, "audius", &media_dir, is_permanent);
 
     state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
     Ok("Играет Audius трек (скачан)".to_string())
 }
 
 #[tauri::command]
-async fn play_yandex_track(track_id: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
+async fn play_yandex_track(track_id: String, title: String, is_permanent: bool, request_id: u64, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let _ = &title;
+    if track_id.trim().is_empty() {
+        return Err("Не удалось определить ссылку на трек".to_string());
+    }
     let media_dir = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
         settings.media_lib_dir.to_string_lossy().to_string()
     };
 
-    let cache_dir = std::path::Path::new(&media_dir).join(".sadamuz_cache");
-    let safe_id = track_id.replace(|c: char| !c.is_alphanumeric() && c != ' ', "_");
-    let temp_prefix = format!("temp_yandex_{}", safe_id);
-    let perm_prefix = format!("perm_yandex_{}", safe_id);
+    let lossless = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.yandex_lossless
+    };
+    let cache_id = format!(
+        "{}#{}",
+        track_id,
+        if lossless { "flac" } else { "mp3" }
+    );
 
-    if let Ok(entries) = fs::read_dir(&cache_dir) {
-        for entry in entries.flatten() {
-            if let Some(filename) = entry.file_name().to_str() {
-                if (filename.starts_with(&temp_prefix) || filename.starts_with(&perm_prefix)) 
-                    && is_audio_file(filename) {
-                    
-                    let path = entry.path().to_string_lossy().to_string();
-                    return play_local_file(path, state);
-                }
-            }
+    state.play_seq.fetch_max(request_id, Ordering::SeqCst);
+
+    if let Some(path) = media_lib::find_cached_track(&media_dir, "yandex", &cache_id, is_permanent) {
+        if !is_latest_request(&state, request_id) {
+            return Ok("Отменено".to_string());
         }
+        return play_local_file(path.to_string_lossy().to_string(), state).await;
     }
+
+    let lossless = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.yandex_lossless
+    };
 
     let client = {
         let guard = state.ym_client.lock().map_err(|e| e.to_string())?;
         guard.as_ref().ok_or("Токен Яндекса не установлен")?.clone()
     };
-    let bytes = providers::yandex::get_track_bytes(&client, &track_id).await?;
-    
-    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &track_id, "yandex", &media_dir, false);
+    let bytes = providers::yandex::get_track_bytes(&client, &track_id, lossless).await?;
+
+    if !is_latest_request(&state, request_id) {
+        return Ok("Отменено".to_string());
+    }
+
+    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &cache_id, "yandex", &media_dir, is_permanent);
     
     state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
     Ok("Играет Яндекс трек (скачан)".to_string())
@@ -202,32 +239,32 @@ async fn search_soundcloud(query: String) -> Result<Vec<serde_json::Value>, Stri
 }
 
 #[tauri::command]
-async fn play_soundcloud_track(track_id: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
+async fn play_soundcloud_track(track_id: String, title: String, is_permanent: bool, request_id: u64, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let _ = &title;
+    if track_id.trim().is_empty() {
+        return Err("Не удалось определить ссылку на трек".to_string());
+    }
     let media_dir = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
         settings.media_lib_dir.to_string_lossy().to_string()
     };
 
-    let cache_dir = std::path::Path::new(&media_dir).join(".sadamuz_cache");
-    let safe_id = track_id.replace(|c: char| !c.is_alphanumeric() && c != ' ', "_");
-    let temp_prefix = format!("temp_soundcloud_{}", safe_id);
-    let perm_prefix = format!("perm_soundcloud_{}", safe_id);
+    state.play_seq.fetch_max(request_id, Ordering::SeqCst);
 
-    if let Ok(entries) = fs::read_dir(&cache_dir) {
-        for entry in entries.flatten() {
-            if let Some(filename) = entry.file_name().to_str() {
-                if (filename.starts_with(&temp_prefix) || filename.starts_with(&perm_prefix)) 
-                    && is_audio_file(filename) {
-                    
-                    let path = entry.path().to_string_lossy().to_string();
-                    return play_local_file(path, state);
-                }
-            }
+    if let Some(path) = media_lib::find_cached_track(&media_dir, "soundcloud", &track_id, is_permanent) {
+        if !is_latest_request(&state, request_id) {
+            return Ok("Отменено".to_string());
         }
+        return play_local_file(path.to_string_lossy().to_string(), state).await;
     }
 
     let bytes = providers::soundcloud::get_track_bytes(&track_id).await?;
-    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &track_id, "soundcloud", &media_dir, false);
+
+    if !is_latest_request(&state, request_id) {
+        return Ok("Отменено".to_string());
+    }
+
+    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &track_id, "soundcloud", &media_dir, is_permanent);
 
     state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
     Ok("Играет SoundCloud трек (скачан)".to_string())
@@ -244,37 +281,46 @@ async fn import_soundcloud_playlist(app_handle: tauri::AppHandle, url: String) -
 }
 
 #[tauri::command]
+async fn import_yandex_playlist(url: String, state: tauri::State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let client = {
+        let guard = state.ym_client.lock().map_err(|e| e.to_string())?;
+        guard.as_ref().ok_or("Токен Яндекса не установлен")?.clone()
+    };
+    providers::yandex::get_playlist_tracks(&client, &url).await
+}
+
+#[tauri::command]
 async fn search_youtube(query: String) -> Result<Vec<serde_json::Value>, String> {
     providers::youtube::search_tracks(&query).await
 }
 
 #[tauri::command]
-async fn play_youtube_track(track_id: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
+async fn play_youtube_track(track_id: String, title: String, is_permanent: bool, request_id: u64, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let _ = &title;
+    if track_id.trim().is_empty() {
+        return Err("Не удалось определить ссылку на трек".to_string());
+    }
     let media_dir = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
         settings.media_lib_dir.to_string_lossy().to_string()
     };
 
-    let cache_dir = std::path::Path::new(&media_dir).join(".sadamuz_cache");
-    let safe_id = track_id.replace(|c: char| !c.is_alphanumeric(), "_");
-    let temp_prefix = format!("temp_youtube_{}", safe_id);
-    let perm_prefix = format!("perm_youtube_{}", safe_id);
+    state.play_seq.fetch_max(request_id, Ordering::SeqCst);
 
-    if let Ok(entries) = fs::read_dir(&cache_dir) {
-        for entry in entries.flatten() {
-            if let Some(filename) = entry.file_name().to_str() {
-                if (filename.starts_with(&temp_prefix) || filename.starts_with(&perm_prefix)) 
-                    && is_audio_file(filename) {
-                    
-                    let path = entry.path().to_string_lossy().to_string();
-                    return play_local_file(path, state);
-                }
-            }
+    if let Some(path) = media_lib::find_cached_track(&media_dir, "youtube", &track_id, is_permanent) {
+        if !is_latest_request(&state, request_id) {
+            return Ok("Отменено".to_string());
         }
+        return play_local_file(path.to_string_lossy().to_string(), state).await;
     }
 
     let bytes = providers::youtube::get_track_bytes(&track_id).await?;
-    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &track_id, "youtube", &media_dir, false);
+
+    if !is_latest_request(&state, request_id) {
+        return Ok("Отменено".to_string());
+    }
+
+    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &track_id, "youtube", &media_dir, is_permanent);
 
     state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
     Ok("Играет YouTube трек (скачан)".to_string())
@@ -323,122 +369,233 @@ fn load_settings(state: tauri::State<'_, AppState>) -> Result<Settings, String> 
 #[tauri::command]
 fn save_settings(new_settings: Settings, state: tauri::State<'_, AppState>) -> Result<(), String> {
     save_settings_to_file(&new_settings)?;
-    
-    let mut settings_guard = state.settings.lock().map_err(|e| e.to_string())?;
-    *settings_guard = new_settings.clone();
-    
-    if !new_settings.token_yandex.is_empty() {
-        let mut client_guard = state.ym_client.lock().map_err(|e| e.to_string())?;
-        if let Ok(client) = Client::builder().token(new_settings.token_yandex.clone()).build() {
-            *client_guard = Some(client);
+
+    {
+        let mut settings_guard = state.settings.lock().map_err(|e| e.to_string())?;
+        *settings_guard = new_settings.clone();
+    }
+
+    let mut client_guard = state.ym_client.lock().map_err(|e| e.to_string())?;
+    if new_settings.token_yandex.trim().is_empty() {
+        *client_guard = None;
+    } else {
+        match Client::builder().token(new_settings.token_yandex.clone()).build() {
+            Ok(client) => *client_guard = Some(client),
+            Err(err) => {
+                *client_guard = None;
+                return Err(format!("Не удалось создать клиент Яндекса: {}", err));
+            }
         }
     }
     Ok(())
 }
 
 #[tauri::command]
-fn play_local_file(path: String, state: tauri::State<AppState>) -> Result<String, String> {
-    let bytes = std::fs::read(&path).map_err(|e| format!("Ошибка чтения файла: {}", e))?;
+async fn play_local_file(path: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let bytes = tokio::task::spawn_blocking(move || std::fs::read(&path))
+        .await
+        .map_err(|e| format!("Ошибка чтения файла: {}", e))?
+        .map_err(|e| format!("Ошибка чтения файла: {}", e))?;
+
     state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
     Ok("Играет локальный файл".to_string())
 }
 
 #[tauri::command]
-async fn search_all(query: String, state: tauri::State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
-    let use_yandex = {
+async fn get_local_duration(path: String) -> Result<f64, String> {
+    tokio::task::spawn_blocking(move || {
+        let file = std::fs::File::open(&path)
+            .map_err(|e| format!("Ошибка открытия файла: {}", e))?;
+        let decoder = Decoder::new(std::io::BufReader::new(file))
+            .map_err(|e| format!("Ошибка декодирования: {}", e))?;
+        Ok::<f64, String>(decoder.total_duration().map(|d| d.as_secs_f64()).unwrap_or(0.0))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn make_cache_permanent(track_id: String, source: String, state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let media_dir = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
-        settings.filter_yandex
+        settings.media_lib_dir.to_string_lossy().to_string()
     };
-    let use_audius = {
+    media_lib::promote_cache(&media_dir, &source, &track_id)
+}
+
+#[tauri::command]
+fn revert_cache_to_temp(track_id: String, source: String, state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let media_dir = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
-        settings.filter_audius
+        settings.media_lib_dir.to_string_lossy().to_string()
     };
-    let use_soundcloud = {
+    media_lib::demote_cache(&media_dir, &source, &track_id)
+}
+
+#[tauri::command]
+async fn search_all(query: String, state: tauri::State<'_, AppState>) -> Result<SearchResponse, String> {
+    let (use_yandex, use_audius, use_soundcloud, use_youtube) = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
-        settings.filter_soundcloud
-    };
-    let use_youtube = {
-        let settings = state.settings.lock().map_err(|e| e.to_string())?;
-        settings.filter_youtube
+        (
+            settings.filter_yandex,
+            settings.filter_audius,
+            settings.filter_soundcloud,
+            settings.filter_youtube,
+        )
     };
 
-    let mut results = Vec::new();
+    let yandex_fut = async {
+        if !use_yandex {
+            return (Vec::new(), None::<ProviderError>);
+        }
 
-    if use_yandex {
-        let client = {
-            let guard = state.ym_client.lock().map_err(|e| e.to_string())?;
-            guard.as_ref().cloned()
+        let client = match state.ym_client.lock() {
+            Ok(guard) => guard.as_ref().cloned(),
+            Err(_) => None,
         };
-        if let Some(client) = client {
-            if let Ok(res) = providers::yandex::search_tracks(&client, &query).await {
-                results.extend(res);
-            }
-        }
-    }
 
-    if use_audius {
-        let api_key = {
-            let settings = state.settings.lock().map_err(|e| e.to_string())?;
-            settings.token_audius.clone()
+        let Some(client) = client else {
+            return (
+                Vec::new(),
+                Some(provider_error("yandex", "Токен Яндекса не установлен")),
+            );
         };
-        if !api_key.is_empty() {
-            if let Ok(res) = providers::audius::search_tracks(&query, &api_key).await {
-                results.extend(res);
-            }
+
+        match providers::yandex::search_tracks(&client, &query).await {
+            Ok(tracks) => (tracks, None),
+            Err(message) => (Vec::new(), Some(provider_error("yandex", message))),
+        }
+    };
+
+    let audius_fut = async {
+        if !use_audius {
+            return (Vec::new(), None::<ProviderError>);
+        }
+
+        let api_key = match state.settings.lock() {
+            Ok(settings) => settings.token_audius.clone(),
+            Err(_) => String::new(),
+        };
+
+        if api_key.is_empty() {
+            return (
+                Vec::new(),
+                Some(provider_error("audius", "Audius API Key не установлен")),
+            );
+        }
+
+        match providers::audius::search_tracks(&query, &api_key).await {
+            Ok(tracks) => (tracks, None),
+            Err(message) => (Vec::new(), Some(provider_error("audius", message))),
+        }
+    };
+
+    let soundcloud_fut = async {
+        if !use_soundcloud {
+            return (Vec::new(), None::<ProviderError>);
+        }
+
+        match providers::soundcloud::search_tracks(&query).await {
+            Ok(tracks) => (tracks, None),
+            Err(message) => (Vec::new(), Some(provider_error("soundcloud", message))),
+        }
+    };
+
+    let youtube_fut = async {
+        if !use_youtube {
+            return (Vec::new(), None::<ProviderError>);
+        }
+
+        match providers::youtube::search_tracks(&query).await {
+            Ok(tracks) => (tracks, None),
+            Err(message) => (Vec::new(), Some(provider_error("youtube", message))),
+        }
+    };
+
+    let results = tokio::join!(yandex_fut, audius_fut, soundcloud_fut, youtube_fut);
+    let mut tracks = Vec::new();
+    let mut errors = Vec::new();
+
+    for (mut chunk, error) in [results.0, results.1, results.2, results.3] {
+        tracks.append(&mut chunk);
+        if let Some(error) = error {
+            errors.push(error);
         }
     }
 
-    if use_soundcloud {
-        if let Ok(res) = providers::soundcloud::search_tracks(&query).await {
-            results.extend(res);
-        }
-    }
+    Ok(SearchResponse { tracks, errors })
+}
 
-    if use_youtube {
-        if let Ok(res) = providers::youtube::search_tracks(&query).await {
-            results.extend(res);
-        }
-    }
-
-    Ok(results)
+fn playlists_path() -> PathBuf {
+    let mut path = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+    path.push("sadamuz");
+    path.push("playlists.json");
+    path
 }
 
 #[tauri::command]
 fn save_playlists(playlists: Vec<PlaylistData>) -> Result<(), String> {
-    let mut path = dirs::config_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-    path.push("sadamuz");
-    let _ = std::fs::create_dir_all(&path);
-    path.push("playlists.json");
+    let path = playlists_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("Не удалось создать каталог настроек: {}", e))?;
+    }
 
     let json = serde_json::to_string_pretty(&playlists).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())
+    let temp_path = path.with_extension("json.tmp");
+    std::fs::write(&temp_path, json).map_err(|e| e.to_string())?;
+
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+    std::fs::rename(&temp_path, &path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn load_playlists() -> Result<Vec<PlaylistData>, String> {
-    let mut path = dirs::config_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-    path.push("sadamuz");
-    path.push("playlists.json");
+    let path = playlists_path();
 
     if !path.exists() {
         return Ok(Vec::new());
     }
 
-    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let playlists: Vec<PlaylistData> = serde_json::from_str(&content).map_err(|e| e.to_string())?;
-    Ok(playlists)
+    let content = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    match serde_json::from_str(&content) {
+        Ok(playlists) => Ok(playlists),
+        Err(err) => {
+            let backup = path.with_file_name(format!(
+                "playlists.corrupt-{}.json",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0)
+            ));
+            let _ = std::fs::copy(&path, &backup);
+            Err(format!(
+                "Не удалось прочитать плейлисты (копия сохранена): {}",
+                err
+            ))
+        }
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let current_path = std::env::var("PATH").unwrap_or_default();
-    std::env::set_var("PATH", format!("C:\\bin;{}", current_path));
+    let mut settings = load_settings_from_file();
 
-    let settings = load_settings_from_file();
-    
+    if settings.token_audius.trim().is_empty() {
+        if let Ok(key) = std::env::var("SADA_MUZ_AUDIUS_KEY") {
+            if !key.trim().is_empty() {
+                settings.token_audius = key;
+            }
+        }
+    }
+
     let media_dir = settings.media_lib_dir.to_string_lossy().to_string();
     if !media_dir.is_empty() && media_dir != "." {
         media_lib::clear_temp_cache(&media_dir);
+        media_lib::migrate_cache(&media_dir);
+        media_lib::enforce_cache_limit(&media_dir);
     }
 
     let ym_client = if !settings.token_yandex.is_empty() {
@@ -456,11 +613,11 @@ pub fn run() {
                 audio_tx,
                 ym_client: Mutex::new(ym_client),
                 settings: Mutex::new(settings),
+                play_seq: AtomicU64::new(0),
             });
             
             Ok(())
         })
-        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             search_yandex, play_yandex_track,
             search_soundcloud, play_soundcloud_track,
@@ -471,12 +628,13 @@ pub fn run() {
             media_lib::set_media_lib,
             media_lib::copy_dir_to_ml,
             media_lib::get_local_tracks,
-            play_local_file, search_all,
+            play_local_file, get_local_duration, search_all,
+            make_cache_permanent, revert_cache_to_temp,
             play_youtube_track, search_youtube,
             import_soundcloud_playlist,
-            media_lib::make_cache_permanent,
+            import_yandex_playlist,
             save_playlists, load_playlists,
-            media_lib::revert_cache_to_temp,
+            media_lib::clear_all_cache,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

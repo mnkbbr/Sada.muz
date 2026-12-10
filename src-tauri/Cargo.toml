@@ -14,17 +14,16 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 yamuse = "0.3"
+base64 = "0.22"
 
 # --- НОВЫЕ ЗАВИСИМОСТИ ---
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 reqwest = { version = "0.12", features = ["json", "stream"] } # HTTP-клиент
 rodio = { version = "0.22", features = ["symphonia-mp3", "symphonia-wav", "symphonia-flac"] }
 crossbeam-channel = "0.5"
-url = "2.5" # Для работы с URL
 dirs = "5.0.0"
 walkdir = "3.0.0"
 sha2 = "0.10"

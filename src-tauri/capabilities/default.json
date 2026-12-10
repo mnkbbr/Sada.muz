@@ -5,7 +5,6 @@
   "windows": ["main"],
   "permissions": [
   "core:default",
-  "opener:default",
   "allow-search-yandex",
   "allow-play-yandex-track",
   "allow-search-audius",
@@ -23,13 +22,16 @@
   "allow-set-media-lib",
   "allow-copy-dir-to-ml",
   "allow-get-local-tracks",
+  "allow-get-local-duration",
   "allow-search-all",
   "allow-search-youtube",
   "allow-play-youtube-track",
   "allow-import-soundcloud-playlist",
+  "allow-import-yandex-playlist",
   "allow-make-cache-permanent",
   "allow-save-playlists",
   "allow-load-playlists",
-  "allow-revert-cache-to-temp"
+  "allow-revert-cache-to-temp",
+  "allow-clear-all-cache"
   ]
 }

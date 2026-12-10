@@ -21,7 +21,6 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
                     Моя музыка
                 </li>
-                <!-- НОВАЯ ВКЛАДКА ИМПОРТ -->
                 <li data-target="import-tab">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                     Импорт
@@ -35,15 +34,47 @@
 
         <!-- РАБОЧАЯ ОБЛАСТЬ -->
         <main class="main-content">
-
             <!-- ЭКРАН 1: ПОИСК -->
             <section id="search-tab" class="tab-content active">
                 <h1>Поиск <span>музыки</span></h1>
-                
                 <div style="display: flex; gap: 10px; margin-bottom: 20px;">
                     <input type="text" class="search-bar" id="search-input" placeholder="Введите название трека или исполнителя..." style="flex: 1; margin-bottom: 0;">
                 </div>
-                
+
+                <div id="search-errors" class="search-errors"></div>
+
+                <!-- ВИНИЛОВАЯ ПЛАСТИНКА -->
+                <div id="vinyl-history" style="display: none; margin-bottom: 2rem; padding: 1.5rem; background: var(--black-rich); border-radius: 20px; border: 1px solid var(--black-soft);">
+                    <div style="display: flex; align-items: center; gap: 20px;">
+                        <div class="vinyl-record" style="
+                            width: 100px; height: 100px; 
+                            border-radius: 50%; 
+                            background: radial-gradient(circle at 50% 50%, #333 20%, #111 60%, #000 100%);
+                            display: flex; align-items: center; justify-content: center;
+                            box-shadow: 0 0 15px rgba(61, 245, 192, 0.2);
+                            flex-shrink: 0;
+                            position: relative;
+                        ">
+                            <div id="vinyl-cover" style="
+                                width: 40px; height: 40px; 
+                                border-radius: 50%; 
+                                background: var(--black-soft); 
+                                overflow: hidden;
+                                border: 2px solid #000;
+                                display: flex; align-items: center; justify-content: center;
+                            ">
+                                🎵
+                            </div>
+                        </div>
+
+                        <div style="flex: 1;">
+                            <p style="color: var(--text-muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 5px;">Сейчас играет</p>
+                            <h3 id="vinyl-title" style="color: #fff; font-size: 1.2rem; margin-bottom: 2px;">Название трека</h3>
+                            <p id="vinyl-artist" style="color: var(--text-muted); font-size: 0.9rem;">Исполнитель</p>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="track-list"></div>
             </section>
 
@@ -53,68 +84,20 @@
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
                         <h1>Моя <span>музыка</span></h1>
                         <div style="display: flex; gap: 10px;">
-                            <button id="open-import-modal-btn" style="
-                                background-color: transparent;
-                                color: var(--mint-bright);
-                                border: 1px solid var(--mint-bright);
-                                padding: 0.8rem 1.5rem;
-                                border-radius: 12px;
-                                font-weight: 700;
-                                cursor: pointer;
-                                font-size: 0.9rem;
-                                transition: all 0.2s;
-                            ">Импорт плейлиста</button>
-                            
-                            <button id="create-playlist-btn" style="
-                                background-color: var(--mint-bright);
-                                color: var(--black-deep);
-                                border: none;
-                                padding: 0.8rem 1.5rem;
-                                border-radius: 12px;
-                                font-weight: 700;
-                                cursor: pointer;
-                                font-size: 0.9rem;
-                                transition: transform 0.2s;
-                            ">+ Создать плейлист</button>
+                            <button id="open-import-modal-btn" style="background-color: transparent; color: var(--mint-bright); border: 1px solid var(--mint-bright); padding: 0.8rem 1.5rem; border-radius: 12px; font-weight: 700; cursor: pointer; font-size: 0.9rem; transition: all 0.2s;">Импорт плейлиста</button>
+                            <button id="create-playlist-btn" style="background-color: var(--mint-bright); color: var(--black-deep); border: none; padding: 0.8rem 1.5rem; border-radius: 12px; font-weight: 700; cursor: pointer; font-size: 0.9rem; transition: transform 0.2s;">+ Создать плейлист</button>
                         </div>
                     </div>
-                    
                     <div class="playlists-grid" id="playlists-grid"></div>
                     <div class="library-grid"></div>
                 </div>
 
-                <!-- ДЕТАЛЬНЫЙ ВИД ПЛЕЙЛИСТА (С ПЕРЕКЛЮЧАТЕЛЕМ) -->
+                <!-- ДЕТАЛЬНЫЙ ВИД ПЛЕЙЛИСТА -->
                 <div id="playlist-detail-view" style="display: none;">
-                    <button id="back-to-playlists-btn" style="
-                        background: none;
-                        border: none;
-                        color: var(--mint-bright);
-                        font-size: 1rem;
-                        cursor: pointer;
-                        margin-bottom: 1.5rem;
-                        display: flex;
-                        align-items: center;
-                        gap: 8px;
-                    ">
-                        ← Назад к плейлистам
-                    </button>
-                    
+                    <button id="back-to-playlists-btn" style="background: none; border: none; color: var(--mint-bright); font-size: 1rem; cursor: pointer; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 8px;">← Назад к плейлистам</button>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
                         <h1 id="playlist-detail-title" style="margin: 0;">Название плейлиста</h1>
-                        
-                        <button id="view-toggle-btn" style="
-                            background: var(--black-soft);
-                            border: 1px solid var(--black-border);
-                            color: var(--text-muted);
-                            padding: 8px;
-                            border-radius: 8px;
-                            cursor: pointer;
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            transition: all 0.2s;
-                        ">
-                            <!-- Иконка списка -->
+                        <button id="view-toggle-btn" style="background: var(--black-soft); border: 1px solid var(--black-border); color: var(--text-muted); padding: 8px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s;">
                             <svg id="view-icon-list" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
                                 <line x1="8" y1="6" x2="21" y2="6"></line>
                                 <line x1="8" y1="12" x2="21" y2="12"></line>
@@ -123,7 +106,6 @@
                                 <line x1="3" y1="12" x2="3.01" y2="12"></line>
                                 <line x1="3" y1="18" x2="3.01" y2="18"></line>
                             </svg>
-                            <!-- Иконка сетки (скрыта) -->
                             <svg id="view-icon-grid" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
                                 <rect x="3" y="3" width="7" height="7"></rect>
                                 <rect x="14" y="3" width="7" height="7"></rect>
@@ -132,7 +114,6 @@
                             </svg>
                         </button>
                     </div>
-                    
                     <div class="track-list" id="playlist-detail-tracks"></div>
                 </div>
             </section>
@@ -140,12 +121,10 @@
             <!-- ЭКРАН 3: ИМПОРТ -->
             <section id="import-tab" class="tab-content">
                 <h1>Импорт <span>плейлиста</span></h1>
-                
                 <div id="import-placeholder" style="margin-top: 3rem; color: var(--text-muted); font-size: 1.2rem; text-align: center;">
                     Ничего не импортируется. <br><br>
                     <span style="font-size: 0.9rem;">Перейдите в «Моя музыка» и нажмите «Импорт плейлиста».</span>
                 </div>
-
                 <div id="import-progress-container" style="display: none; margin-top: 2rem;">
                     <p id="import-status-text" style="margin-bottom: 10px; color: var(--mint-bright); font-weight: 700; font-size: 1.1rem;">Ожидание...</p>
                     <div style="width: 100%; height: 12px; background: var(--black-soft); border-radius: 6px; overflow: hidden;">
@@ -158,9 +137,8 @@
             <!-- ЭКРАН 4: НАСТРОЙКИ -->
             <section id="settings-tab" class="tab-content">
                 <h1>Настройки <span>приложения</span></h1>
-                
                 <div class="settings-container">
-
+                    
                     <div class="settings-group">
                         <h3>Файлы и библиотека</h3>
                         
@@ -170,17 +148,8 @@
                                 <p>Сюда программа будет складывать всю музыку</p>
                             </div>
                             <div style="display: flex; gap: 10px; align-items: center;">
-                                <input type="text" class="path-input" id="media-lib-path" value="C:\Users\trsgd\Music">
-                                <button id="set-media-lib-btn" style="
-                                    background-color: var(--black-soft);
-                                    color: #fff;
-                                    border: 1px solid var(--black-border);
-                                    padding: 0.8rem 1rem;
-                                    border-radius: 8px;
-                                    cursor: pointer;
-                                    font-weight: 600;
-                                    white-space: nowrap;
-                                ">Выбрать</button>
+                                <input type="text" class="path-input" id="media-lib-path" placeholder="Путь к папке с музыкой">
+                                <button id="set-media-lib-btn" style="background-color: var(--black-soft); color: #fff; border: 1px solid var(--black-border); padding: 0.8rem 1rem; border-radius: 8px; cursor: pointer; font-weight: 600; white-space: nowrap;">Выбрать</button>
                             </div>
                         </div>
 
@@ -191,54 +160,41 @@
                             </div>
                             <div style="display: flex; gap: 10px; align-items: center;">
                                 <input type="text" class="path-input" id="import-source-path" placeholder="Путь к папке-источнику..." style="width: 200px;">
-                                <button id="import-folder-btn" style="
-                                    background-color: var(--mint-bright);
-                                    color: var(--black-deep);
-                                    border: none;
-                                    padding: 0.8rem 1rem;
-                                    border-radius: 8px;
-                                    cursor: pointer;
-                                    font-weight: 600;
-                                    white-space: nowrap;
-                                ">Импортировать</button>
+                                <button id="import-folder-btn" style="background-color: var(--mint-bright); color: var(--black-deep); border: none; padding: 0.8rem 1rem; border-radius: 8px; cursor: pointer; font-weight: 600; white-space: nowrap;">Импортировать</button>
                             </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <h4>Очистка кэша</h4>
+                                <p>Удалить все временные и постоянные файлы из кэша</p>
+                            </div>
+                            <button id="clear-cache-btn" style="background-color: transparent; color: #ff4d4d; border: 1px solid #ff4d4d; padding: 0.8rem 1.5rem; border-radius: 8px; cursor: pointer; font-weight: 600; transition: all 0.2s; white-space: nowrap;">Очистить</button>
                         </div>
                     </div>
                     
                     <div style="margin-top: 1rem; display: flex; justify-content: flex-end;">
-                        <button id="save-settings-btn" style="
-                            background-color: var(--mint-bright);
-                            color: var(--black-deep);
-                            border: none;
-                            padding: 1rem 2rem;
-                            border-radius: 12px;
-                            font-weight: 700;
-                            cursor: pointer;
-                            font-size: 1rem;
-                            transition: transform 0.2s;
-                        ">Сохранить настройки</button>
+                        <button id="save-settings-btn" style="background-color: var(--mint-bright); color: var(--black-deep); border: none; padding: 1rem 2rem; border-radius: 12px; font-weight: 700; cursor: pointer; font-size: 1rem; transition: transform 0.2s;">Сохранить настройки</button>
                     </div>
 
                     <div class="settings-group">
                         <h3>Токены платформ</h3>
+                        
                         <div class="setting-row">
                             <div class="setting-label">
                                 <h4>Яндекс.Музыка</h4>
                                 <p>Токен для доступа к API (Device Flow)</p>
                             </div>
-                            <input type="password" class="token-input" id="token-yandex" placeholder="Вставьте токен...">
-                        </div>
-                        <div class="setting-row">
-                            <div class="setting-label">
-                                <h4>SoundCloud</h4>
-                                <p>Client ID для доступа к API</p>
+                            <div style="display: flex; gap: 10px; align-items: center;">
+                                <input type="password" class="token-input" id="token-yandex" placeholder="Вставьте токен...">
+                                <button id="help-yandex-btn" style="background: transparent; color: var(--mint-bright); border: 1px solid var(--mint-bright); padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; font-size: 0.8rem; white-space: nowrap;">Как получить?</button>
                             </div>
-                            <input type="password" class="token-input" id="token-soundcloud" placeholder="Вставьте Client ID...">
                         </div>
+                        
                         <div class="setting-row">
                             <div class="setting-label">
                                 <h4>Audius</h4>
-                                <p>API Key для доступа к API</p>
+                                <p>API Key (можно задать через SADA_MUZ_AUDIUS_KEY)</p>
                             </div>
                             <input type="password" class="token-input" id="token-audius" placeholder="Вставьте API Key...">
                         </div>
@@ -246,6 +202,7 @@
 
                     <div class="settings-group">
                         <h3>Платформы в поиске</h3>
+                        
                         <div class="setting-row">
                             <div class="setting-label">
                                 <h4>Яндекс.Музыка</h4>
@@ -256,6 +213,7 @@
                                 <span class="slider"></span>
                             </label>
                         </div>
+                        
                         <div class="setting-row">
                             <div class="setting-label">
                                 <h4>SoundCloud</h4>
@@ -266,6 +224,7 @@
                                 <span class="slider"></span>
                             </label>
                         </div>
+                        
                         <div class="setting-row">
                             <div class="setting-label">
                                 <h4>Audius</h4>
@@ -276,6 +235,7 @@
                                 <span class="slider"></span>
                             </label>
                         </div>
+                        
                         <div class="setting-row">
                             <div class="setting-label">
                                 <h4>YouTube Music</h4>
@@ -289,33 +249,23 @@
                     </div>
 
                     <div class="settings-group">
-                        <h3>Интерфейс и звук</h3>
+                        <h3>Звук</h3>
+                        
                         <div class="setting-row">
                             <div class="setting-label">
-                                <h4>Аппаратное ускорение</h4>
-                                <p>Использовать ресурсы видеокарты для интерфейса</p>
+                                <h4>Яндекс.Музыка: lossless</h4>
+                                <p>Скачивать FLAC вместо mp3 — медленнее и больше по размеру</p>
                             </div>
                             <label class="switch">
-                                <input type="checkbox" checked>
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                        <div class="setting-row">
-                            <div class="setting-label">
-                                <h4>Нормализация громкости</h4>
-                                <p>Выравнивать громкость всех треков</p>
-                            </div>
-                            <label class="switch">
-                                <input type="checkbox">
+                                <input type="checkbox" id="yandex-lossless">
                                 <span class="slider"></span>
                             </label>
                         </div>
                     </div>
                 </div>
             </section>
-
         </main>
-    </div>
+    </div> <!-- ЗАКРЫЛИ app-container -->
 
     <!-- НИЖНЯЯ ПАНЕЛЬ ПЛЕЕРА -->
     <footer class="player-bar">
@@ -363,7 +313,6 @@
                     </svg>
                 </button>
             </div>
-
             <div class="progress-container">
                 <span id="current-time">0:00</span>
                 <div class="progress-bar-bg" id="progress-bar">
@@ -374,7 +323,7 @@
         </div>
 
         <div class="player-extra">
-            <button class="control-btn">
+            <button class="control-btn" id="mute-btn" title="Звук">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
             </button>
             <div class="volume-bar" id="volume-bar">
@@ -384,89 +333,28 @@
     </footer>
 
     <!-- МОДАЛЬНОЕ ОКНО ВЫБОРА ПЛЕЙЛИСТА -->
-    <div id="playlist-modal" style="
-        display: none;
-        position: fixed;
-        top: 0; left: 0;
-        width: 100%; height: 100%;
-        background: rgba(0, 0, 0, 0.7);
-        z-index: 1000;
-        justify-content: center;
-        align-items: center;
-    ">
-        <div style="
-            background: var(--black-rich);
-            border: 1px solid var(--black-soft);
-            border-radius: 16px;
-            padding: 2rem;
-            width: 400px;
-            max-width: 90%;
-        ">
+    <div id="playlist-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.7); z-index: 1000; justify-content: center; align-items: center;">
+        <div style="background: var(--black-rich); border: 1px solid var(--black-soft); border-radius: 16px; padding: 2rem; width: 400px; max-width: 90%;">
             <h3 style="color: #fff; margin-bottom: 1.5rem; font-size: 1.2rem;">Добавить в плейлист</h3>
-            <div id="modal-playlist-list" style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 300px; overflow-y: auto;">
-            </div>
-            <button id="close-modal-btn" style="
-                margin-top: 1.5rem;
-                background: var(--black-soft);
-                color: #fff;
-                border: none;
-                padding: 0.8rem 1.5rem;
-                border-radius: 8px;
-                cursor: pointer;
-                width: 100%;
-                font-weight: 600;
-            ">Отмена</button>
+            <div id="modal-playlist-list" style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 300px; overflow-y: auto;"></div>
+            <button id="close-modal-btn" style="margin-top: 1.5rem; background: var(--black-soft); color: #fff; border: none; padding: 0.8rem 1.5rem; border-radius: 8px; cursor: pointer; width: 100%; font-weight: 600;">Отмена</button>
         </div>
     </div>
 
-    <!-- НОВОЕ МОДАЛЬНОЕ ОКНО ИМПОРТА ПЛЕЙЛИСТА (СТАРОЕ) -->
-    <div id="import-platform-modal" style="
-        display: none;
-        position: fixed;
-        top: 0; left: 0;
-        width: 100%; height: 100%;
-        background: rgba(0, 0, 0, 0.7);
-        z-index: 1000;
-        justify-content: center;
-        align-items: center;
-    ">
-        <div style="
-            background: var(--black-rich);
-            border: 1px solid var(--black-soft);
-            border-radius: 16px;
-            padding: 2rem;
-            width: 400px;
-            max-width: 90%;
-        ">
+    <!-- НОВОЕ МОДАЛЬНОЕ ОКНО ИМПОРТА ПЛЕЙЛИСТА -->
+    <div id="import-platform-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.7); z-index: 1000; justify-content: center; align-items: center;">
+        <div style="background: var(--black-rich); border: 1px solid var(--black-soft); border-radius: 16px; padding: 2rem; width: 400px; max-width: 90%;">
             <h3 style="color: #fff; margin-bottom: 1.5rem; font-size: 1.2rem;">Откуда импортировать?</h3>
-            
             <div style="display: flex; flex-direction: column; gap: 10px;">
-                <button class="import-source-btn" data-platform="soundcloud" style="
-                    background: var(--black-soft); color: #fff; border: 1px solid var(--black-border);
-                    padding: 1rem; border-radius: 8px; cursor: pointer; font-weight: 600; text-align: left;
-                    transition: background 0.2s;
-                ">SoundCloud</button>
-                
-                <button class="import-source-btn" data-platform="youtube" style="
-                    background: var(--black-soft); color: #666; border: 1px solid var(--black-border);
-                    padding: 1rem; border-radius: 8px; cursor: not-allowed; font-weight: 600; text-align: left;
-                ">YouTube Music (В разработке)</button>
+                <button class="import-source-btn" data-platform="soundcloud" style="background: var(--black-soft); color: #fff; border: 1px solid var(--black-border); padding: 1rem; border-radius: 8px; cursor: pointer; font-weight: 600; text-align: left; transition: background 0.2s;">SoundCloud</button>
+                <button class="import-source-btn" data-platform="yandex" style="background: var(--black-soft); color: #fff; border: 1px solid var(--black-border); padding: 1rem; border-radius: 8px; cursor: pointer; font-weight: 600; text-align: left; transition: background 0.2s;">Яндекс.Музыка</button>
+                <button class="import-source-btn" data-platform="youtube" style="background: var(--black-soft); color: #666; border: 1px solid var(--black-border); padding: 1rem; border-radius: 8px; cursor: not-allowed; font-weight: 600; text-align: left;">YouTube Music (В разработке)</button>
             </div>
-
-            <button id="close-import-modal-btn" style="
-                margin-top: 1.5rem;
-                background: transparent;
-                color: var(--text-muted);
-                border: none;
-                padding: 0.8rem 1.5rem;
-                cursor: pointer;
-                width: 100%;
-                font-weight: 600;
-            ">Отмена</button>
+            <button id="close-import-modal-btn" style="margin-top: 1.5rem; background: transparent; color: var(--text-muted); border: none; padding: 0.8rem 1.5rem; cursor: pointer; width: 100%; font-weight: 600;">Отмена</button>
         </div>
     </div>
 
-        <!-- УНИВЕРСАЛЬНОЕ ОКНО: СООБЩЕНИЕ / ОШИБКА -->
+    <!-- УНИВЕРСАЛЬНОЕ ОКНО: СООБЩЕНИЕ / ОШИБКА -->
     <div id="custom-alert-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 2000; justify-content: center; align-items: center;">
         <div style="background: var(--black-rich); border: 1px solid var(--black-soft); border-radius: 16px; padding: 2rem; width: 400px; max-width: 90%;">
             <h3 id="custom-alert-title" style="color: #fff; margin-bottom: 1rem; font-size: 1.2rem;">Сообщение</h3>
@@ -485,6 +373,35 @@
                 <button id="custom-prompt-cancel-btn" style="flex: 1; background: var(--black-soft); color: #fff; border: none; padding: 0.8rem; border-radius: 8px; cursor: pointer; font-weight: 600;">Отмена</button>
                 <button id="custom-prompt-ok-btn" style="flex: 1; background: var(--mint-bright); color: var(--black-deep); border: none; padding: 0.8rem; border-radius: 8px; cursor: pointer; font-weight: 700;">ОК</button>
             </div>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО: VPN -->
+    <div id="vpn-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 3000; justify-content: center; align-items: center;">
+        <div style="background: var(--black-rich); border: 1px solid var(--black-soft); border-radius: 16px; padding: 2rem; width: 400px; max-width: 90%;">
+            <h3 style="color: #fff; margin-bottom: 1rem; font-size: 1.2rem;">Важное уведомление</h3>
+            <p style="color: var(--text-muted); margin-bottom: 1.5rem; line-height: 1.5;">
+                Для работы <b>YouTube Music, SoundCloud и Audius</b> в России требуется включенный VPN.<br><br>
+                Если какой то из сервисов не работает, отключите его в настройках или включите VPN.
+            </p>
+            <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 1.5rem; cursor: pointer;">
+                <input type="checkbox" id="vpn-dont-show" style="width: 16px; height: 16px; accent-color: var(--mint-bright); cursor: pointer;">
+                <span style="color: var(--text-muted); font-size: 0.9rem;">Больше не показывать</span>
+            </label>
+            <button id="vpn-ok-btn" style="background: var(--mint-bright); color: var(--black-deep); border: none; padding: 0.8rem 1.5rem; border-radius: 8px; cursor: pointer; width: 100%; font-weight: 700;">Понятно</button>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО: БЛАГОДАРНОСТЬ -->
+    <div id="thanks-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 2000; justify-content: center; align-items: center;">
+        <div style="background: var(--black-rich); border: 1px solid var(--black-soft); border-radius: 16px; padding: 2rem; width: 400px; max-width: 90%; text-align: center;">
+            <div style="font-size: 3rem; margin-bottom: 1rem;">🎉</div>
+            <h3 style="color: #fff; margin-bottom: 1rem; font-size: 1.2rem;">Спасибо!</h3>
+            <p style="color: var(--text-muted); margin-bottom: 1.5rem; line-height: 1.5;">
+                Спасибо за использование <b>Sada.muz</b>!<br>
+                Надеемся, тебе понравится слушать музыку с нами.
+            </p>
+            <button id="thanks-ok-btn" style="background: var(--mint-bright); color: var(--black-deep); border: none; padding: 0.8rem 1.5rem; border-radius: 8px; cursor: pointer; width: 100%; font-weight: 700;">Закрыть</button>
         </div>
     </div>
 

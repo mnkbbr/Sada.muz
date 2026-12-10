@@ -84,6 +84,11 @@ description = "Allow get_local_tracks"
 commands.allow = ["get_local_tracks"]
 
 [[permission]]
+identifier = "allow-get-local-duration"
+description = "Allow get_local_duration"
+commands.allow = ["get_local_duration"]
+
+[[permission]]
 identifier = "allow-search-all"
 description = "Allow search_all"
 commands.allow = ["search_all"]
@@ -104,6 +109,11 @@ description = "Allow import_soundcloud_playlist"
 commands.allow = ["import_soundcloud_playlist"]
 
 [[permission]]
+identifier = "allow-import-yandex-playlist"
+description = "Allow import_yandex_playlist"
+commands.allow = ["import_yandex_playlist"]
+
+[[permission]]
 identifier = "allow-make-cache-permanent"
 description = "Allow make_cache_permanent"
 commands.allow = ["make_cache_permanent"]
@@ -122,3 +132,8 @@ commands.allow = ["load_playlists"]
 identifier = "allow-revert-cache-to-temp"
 description = "Allow revert_cache_to_temp"
 commands.allow = ["revert_cache_to_temp"]
+
+[[permission]]
+identifier = "allow-clear-all-cache"
+description = "Allow clear_all_cache"
+commands.allow = ["clear_all_cache"]

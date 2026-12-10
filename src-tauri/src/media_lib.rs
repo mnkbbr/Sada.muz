@@ -1,9 +1,11 @@
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, create_dir_all},
+    path::{Path, PathBuf},
+};
 use walkdir::WalkDir;
-use std::{fs::{self, create_dir_all}, path::PathBuf};
 use crate::settings::{load_settings_from_file, save_settings_to_file};
 use crate::AppState;
-use sha2::{Sha256, Digest};
-use std::process::Command;
 
 #[tauri::command]
 pub fn set_media_lib(path: PathBuf, state: tauri::State<'_, AppState>) -> Result<(), String> {
@@ -12,11 +14,6 @@ pub fn set_media_lib(path: PathBuf, state: tauri::State<'_, AppState>) -> Result
     cfg.media_lib_dir = path;
     save_settings_to_file(&cfg)?;
     Ok(())
-}
-
-pub fn get_media_lib() -> PathBuf {
-    let cfg = load_settings_from_file();
-    cfg.media_lib_dir
 }
 
 fn self_move_check(path: &PathBuf) -> bool {
@@ -49,11 +46,18 @@ fn create_unique_file(path: &PathBuf, dir: &PathBuf) -> Result<PathBuf, String> 
     }
 }
 
-fn valid_extension(path: &PathBuf) -> bool {
-    path.extension().and_then(|st| st.to_str()).map(|ex| match ex.to_lowercase().as_str() {
-            "mp3" | "flac" | "wav" | "wave" | "ogg" | "oga" => true,
-            _ => false,
-        }).unwrap_or(false)
+fn is_supported_audio_ext(ext: &str) -> bool {
+    matches!(
+        ext.to_lowercase().as_str(),
+        "mp3" | "flac" | "wav" | "wave" | "ogg" | "oga" | "m4a"
+    )
+}
+
+fn valid_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(is_supported_audio_ext)
+        .unwrap_or(false)
 }
 
 fn valid_file_check(path: &PathBuf) -> Result<(), String> {
@@ -61,25 +65,9 @@ fn valid_file_check(path: &PathBuf) -> Result<(), String> {
         return Err("Выбран не файл".to_string());
     }
     if !valid_extension(&path) {
-        return Err("Файл не подходящего разрешения".to_string());
+        return Err("Файл не подходящего расширения".to_string());
     }
     if self_move_check(&path) { return Err("Файл уже в медиа библиотеке".to_string()) };
-    Ok(())
-}
-
-pub fn file_move_ml(path: PathBuf) -> Result<(), String> {
-    valid_file_check(&path)?;
-
-    let ml = load_settings_from_file().media_lib_dir;
-    fs::create_dir_all(&ml).map_err(|er| format!("Не удалось создать media lib: {}", er))?;
-
-    let mut new_file = ml.join(&path.file_name().unwrap());
-
-    if new_file.exists() {
-        new_file = create_unique_file(&path, &ml)?;
-    };
-
-    fs::rename(path, new_file).map_err(|er| format!("Не получилось переместить файл: {}", er))?;
     Ok(())
 }
 
@@ -99,8 +87,7 @@ pub fn file_copy_ml(path: PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn copy_dir_to_ml(path: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
+fn copy_dir_blocking(path: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
     let mut unsuitable_file: Vec<(PathBuf, String)> = Vec::new();
     
     for result in WalkDir::new(path) {
@@ -116,50 +103,73 @@ pub fn copy_dir_to_ml(path: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
 }
 
 #[tauri::command]
-pub fn get_local_tracks(state: tauri::State<'_, crate::AppState>) -> Result<Vec<serde_json::Value>, String> {
-    let settings = state.settings.lock().map_err(|e| e.to_string())?;
-    let media_dir = settings.media_lib_dir.to_string_lossy().to_string();
-    
-    let mut tracks = Vec::new();
-    let path = std::path::Path::new(&media_dir);
-    
-    if !path.exists() { return Ok(tracks); }
+pub async fn copy_dir_to_ml(path: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
+    tokio::task::spawn_blocking(move || copy_dir_blocking(path))
+        .await
+        .map_err(|e| e.to_string())?
+}
 
-    fn visit_dirs(dir: &std::path::Path, tracks: &mut Vec<serde_json::Value>) -> std::io::Result<()> {
-        if dir.is_dir() {
-            for entry in std::fs::read_dir(dir)? {
-                let entry = entry?;
-                let path = entry.path();
-                
-                if path.is_dir() {
-                    if let Some(folder_name) = path.file_name().and_then(|n| n.to_str()) {
-                        if folder_name.starts_with('.') {
-                            continue;
-                        }
-                    }
-                    visit_dirs(&path, tracks)?;
-                } else {
-                    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-                        let ext = ext.to_lowercase();
-                        if ext == "mp3" || ext == "m4a" || ext == "opus" || ext == "webm" || ext == "ogg" || ext == "flac" {
-                            let title = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                            tracks.push(serde_json::json!({
-                                "title": title,
-                                "artist": "Unknown",
-                                "file_path": path.to_string_lossy().to_string(),
-                                "duration": "0:00",
-                                "cover_url": ""
-                            }));
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
+fn collect_local_tracks(media_dir: &str) -> Result<Vec<serde_json::Value>, String> {
+    let mut tracks = Vec::new();
+    let path = Path::new(media_dir);
+    if !path.exists() {
+        return Ok(tracks);
     }
 
-    visit_dirs(path, &mut tracks).map_err(|e| e.to_string())?;
+    for entry in WalkDir::new(path)
+        .into_iter()
+        .filter_entry(|entry| entry.depth() == 0 || !entry.file_name().to_string_lossy().starts_with('.'))
+    {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => continue,
+        };
+        if !entry.file_type().is_file() {
+            continue;
+        }
+
+        let file_path = entry.path();
+        let Some(ext) = file_path.extension().and_then(|ext| ext.to_str()) else {
+            continue;
+        };
+        if !is_supported_audio_ext(ext) {
+            continue;
+        }
+
+        let title = file_path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+
+        tracks.push(serde_json::json!({
+            "title": title,
+            "artist": "Unknown",
+            "file_path": file_path.to_string_lossy().to_string(),
+            "duration": "0:00",
+            "cover_url": ""
+        }));
+    }
+
+    tracks.sort_by(|a, b| {
+        a["file_path"]
+            .as_str()
+            .unwrap_or("")
+            .cmp(b["file_path"].as_str().unwrap_or(""))
+    });
     Ok(tracks)
+}
+
+#[tauri::command]
+pub async fn get_local_tracks(state: tauri::State<'_, crate::AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let media_dir = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.media_lib_dir.to_string_lossy().to_string()
+    };
+
+    tokio::task::spawn_blocking(move || collect_local_tracks(&media_dir))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // --- ЛОГИКА КЭШИРОВАНИЯ ---
@@ -171,27 +181,130 @@ fn get_cache_dir(media_lib_dir: &str) -> PathBuf {
     path
 }
 
-// Сохраняет байты в кэш. is_permanent = true для плейлистов, false для поиска.
-pub fn save_bytes_to_cache(bytes: Vec<u8>, title: &str, source: &str, media_lib_dir: &str, is_permanent: bool) -> Result<String, String> {
+fn cache_hash(source: &str, track_id: &str) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(&bytes);
-    let hash = format!("{:x}", hasher.finalize());
-    let short_hash = &hash[0..16];
+    hasher.update(source.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(track_id.as_bytes());
+    format!("{:x}", hasher.finalize())
+}
 
-    let safe_title = title.replace(|c: char| !c.is_alphanumeric() && c != ' ', "_");
-    
-    let prefix = if is_permanent { "perm" } else { "temp" };
-    let file_name = format!("{}_{}_{}.mp3", prefix, source, safe_title);
-    
-    let cache_dir = get_cache_dir(media_lib_dir);
-    let mut file_path = cache_dir.clone();
-    file_path.push(&file_name);
+fn cache_file_name(prefix: &str, source: &str, track_id: &str) -> String {
+    let hash = cache_hash(source, track_id);
+    format!("{}_{}_{}.mp3", prefix, source, &hash[..32])
+}
 
-    if !file_path.exists() {
-        fs::write(&file_path, bytes).map_err(|e| format!("Ошибка записи файла: {}", e))?;
+fn cache_file_path(media_lib_dir: &str, prefix: &str, source: &str, track_id: &str) -> PathBuf {
+    get_cache_dir(media_lib_dir).join(cache_file_name(prefix, source, track_id))
+}
+
+fn is_valid_cache_file(path: &Path) -> bool {
+    path.metadata().map(|meta| meta.len() > 0).unwrap_or(false)
+}
+
+pub fn find_cached_track(media_lib_dir: &str, source: &str, track_id: &str, is_permanent: bool) -> Option<PathBuf> {
+    let temp_path = cache_file_path(media_lib_dir, "temp", source, track_id);
+    let perm_path = cache_file_path(media_lib_dir, "perm", source, track_id);
+
+    if is_permanent {
+        if !is_valid_cache_file(&perm_path) && is_valid_cache_file(&temp_path) {
+            let _ = fs::rename(&temp_path, &perm_path);
+        }
+        if is_valid_cache_file(&perm_path) {
+            return Some(perm_path);
+        }
     }
 
-    Ok(file_path.to_string_lossy().to_string())
+    if is_valid_cache_file(&temp_path) {
+        return Some(temp_path);
+    }
+    if is_valid_cache_file(&perm_path) {
+        return Some(perm_path);
+    }
+    None
+}
+
+pub fn save_bytes_to_cache(bytes: Vec<u8>, track_id: &str, source: &str, media_lib_dir: &str, is_permanent: bool) -> Result<String, String> {
+    let prefix = if is_permanent { "perm" } else { "temp" };
+    let final_path = cache_file_path(media_lib_dir, prefix, source, track_id);
+
+    if is_valid_cache_file(&final_path) {
+        return Ok(final_path.to_string_lossy().to_string());
+    }
+
+    let temp_path = final_path.with_extension("part");
+    fs::write(&temp_path, &bytes).map_err(|e| format!("Ошибка записи файла: {}", e))?;
+
+    if final_path.exists() {
+        let _ = fs::remove_file(&final_path);
+    }
+
+    fs::rename(&temp_path, &final_path).map_err(|e| {
+        let _ = fs::remove_file(&temp_path);
+        format!("Ошибка сохранения файла: {}", e)
+    })?;
+
+    enforce_cache_limit(media_lib_dir);
+
+    Ok(final_path.to_string_lossy().to_string())
+}
+
+fn cache_ids(track_id: &str, source: &str) -> Vec<String> {
+    if source == "yandex" {
+        vec![format!("{}#mp3", track_id), format!("{}#flac", track_id)]
+    } else {
+        vec![track_id.to_string()]
+    }
+}
+
+pub fn promote_cache(media_lib_dir: &str, source: &str, track_id: &str) -> Result<(), String> {
+    let mut last_error = None;
+    for id in cache_ids(track_id, source) {
+        if let Err(error) = promote_cache_one(media_lib_dir, source, &id) {
+            last_error = Some(error);
+        }
+    }
+    last_error.map_or(Ok(()), Err)
+}
+
+fn promote_cache_one(media_lib_dir: &str, source: &str, track_id: &str) -> Result<(), String> {
+    let temp_path = cache_file_path(media_lib_dir, "temp", source, track_id);
+    let perm_path = cache_file_path(media_lib_dir, "perm", source, track_id);
+
+    if is_valid_cache_file(&perm_path) {
+        if temp_path.exists() {
+            let _ = fs::remove_file(&temp_path);
+        }
+        return Ok(());
+    }
+    if !is_valid_cache_file(&temp_path) {
+        return Ok(());
+    }
+
+    fs::rename(&temp_path, &perm_path)
+        .map_err(|e| format!("Не удалось сделать кэш постоянным: {}", e))
+}
+
+pub fn demote_cache(media_lib_dir: &str, source: &str, track_id: &str) -> Result<(), String> {
+    let mut last_error = None;
+    for id in cache_ids(track_id, source) {
+        if let Err(error) = demote_cache_one(media_lib_dir, source, &id) {
+            last_error = Some(error);
+        }
+    }
+    last_error.map_or(Ok(()), Err)
+}
+
+fn demote_cache_one(media_lib_dir: &str, source: &str, track_id: &str) -> Result<(), String> {
+    let temp_path = cache_file_path(media_lib_dir, "temp", source, track_id);
+    let perm_path = cache_file_path(media_lib_dir, "perm", source, track_id);
+
+    if is_valid_cache_file(&temp_path) || !is_valid_cache_file(&perm_path) {
+        return Ok(());
+    }
+
+    fs::rename(&perm_path, &temp_path)
+        .map_err(|e| format!("Не удалось вернуть кэш во временные: {}", e))
 }
 
 pub fn clear_temp_cache(media_lib_dir: &str) {
@@ -208,25 +321,127 @@ pub fn clear_temp_cache(media_lib_dir: &str) {
     }
 }
 
+fn is_current_cache_name(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".mp3") else {
+        return false;
+    };
+
+    let parts: Vec<&str> = stem.split('_').collect();
+    if parts.len() != 3 {
+        return false;
+    }
+
+    let (prefix, source, hash) = (parts[0], parts[1], parts[2]);
+    if prefix != "temp" && prefix != "perm" {
+        return false;
+    }
+    if !matches!(source, "yandex" | "audius" | "soundcloud" | "youtube") {
+        return false;
+    }
+
+    hash.len() == 32 && hash.chars().all(|ch| ch.is_ascii_hexdigit())
+}
+
+/// Удаляет кэш старого формата (по названию трека) и недописанные `.part`.
+pub fn migrate_cache(media_lib_dir: &str) {
+    let cache_dir = get_cache_dir(media_lib_dir);
+    let Ok(entries) = fs::read_dir(&cache_dir) else {
+        return;
+    };
+
+    for entry in entries.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+
+        if name.ends_with(".part") {
+            let _ = fs::remove_file(entry.path());
+            continue;
+        }
+
+        if (name.starts_with("temp_") || name.starts_with("perm_"))
+            && !is_current_cache_name(&name)
+        {
+            let _ = fs::remove_file(entry.path());
+            println!("Rust: Удалён устаревший файл кэша: {}", name);
+        }
+    }
+}
+
+/// Держит кэш в пределах лимита: сначала удаляет старые temp, затем perm.
+pub fn enforce_cache_limit(media_lib_dir: &str) {
+    const CACHE_LIMIT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+    let cache_dir = get_cache_dir(media_lib_dir);
+    let Ok(entries) = fs::read_dir(&cache_dir) else {
+        return;
+    };
+
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime, bool)> = Vec::new();
+    let mut total = 0u64;
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if !is_current_cache_name(name) {
+            continue;
+        }
+
+        let modified = metadata
+            .modified()
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let is_temp = name.starts_with("temp_");
+        total += metadata.len();
+        files.push((path, metadata.len(), modified, is_temp));
+    }
+
+    if total <= CACHE_LIMIT_BYTES {
+        return;
+    }
+
+    files.sort_by_key(|(_, _, modified, is_temp)| (!*is_temp, *modified));
+
+    for (path, size, _, _) in files {
+        if total <= CACHE_LIMIT_BYTES {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+            println!("Rust: Кэш превышен, удалён {}", path.display());
+        }
+    }
+}
+
+pub fn is_audio_file(filename: &str) -> bool {
+    Path::new(filename)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(is_supported_audio_ext)
+        .unwrap_or(false)
+}
+
 #[tauri::command]
-pub fn make_cache_permanent(track_id: &str, source: &str, state: tauri::State<'_, crate::AppState>) -> Result<(), String> {
+pub fn clear_all_cache(state: tauri::State<'_, crate::AppState>) -> Result<(), String> {
     let settings = state.settings.lock().map_err(|e| e.to_string())?;
     let media_dir = settings.media_lib_dir.to_string_lossy().to_string();
-    let cache_dir = std::path::Path::new(&media_dir).join(".sadamuz_cache");
-    
-    let safe_id = track_id.replace(|c: char| !c.is_alphanumeric() && c != ' ', "_");
-    let temp_prefix = format!("temp_{}_{}", source, safe_id);
+    let cache_dir = get_cache_dir(&media_dir);
 
-    if let Ok(entries) = std::fs::read_dir(&cache_dir) {
+    if let Ok(entries) = std::fs::read_dir(cache_dir) {
         for entry in entries.flatten() {
             if let Some(filename) = entry.file_name().to_str() {
-                if filename.starts_with(&temp_prefix) {
-                    let new_filename = filename.replace("temp_", "perm_");
-                    let new_path = cache_dir.join(&new_filename);
-                    std::fs::rename(entry.path(), &new_path)
-                        .map_err(|e| format!("Ошибка переименования: {}", e))?;
-                    println!("Rust: Кэш переведен в постоянный: {}", new_filename);
-                    return Ok(());
+                if (filename.starts_with("temp_") || filename.starts_with("perm_")) 
+                    && is_audio_file(filename) {
+                    let _ = std::fs::remove_file(entry.path());
+                    println!("Rust: Удален файл кэша: {}", filename);
                 }
             }
         }
@@ -234,28 +449,46 @@ pub fn make_cache_permanent(track_id: &str, source: &str, state: tauri::State<'_
     Ok(())
 }
 
-#[tauri::command]
-pub fn revert_cache_to_temp(track_id: &str, source: &str, state: tauri::State<'_, crate::AppState>) -> Result<(), String> {
-    let settings = state.settings.lock().map_err(|e| e.to_string())?;
-    let media_dir = settings.media_lib_dir.to_string_lossy().to_string();
-    let cache_dir = std::path::Path::new(&media_dir).join(".sadamuz_cache");
-    
-    let safe_id = track_id.replace(|c: char| !c.is_alphanumeric() && c != ' ', "_");
-    let perm_prefix = format!("perm_{}_{}", source, safe_id);
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    if let Ok(entries) = std::fs::read_dir(&cache_dir) {
-        for entry in entries.flatten() {
-            if let Some(filename) = entry.file_name().to_str() {
-                if filename.starts_with(&perm_prefix) {
-                    let new_filename = filename.replace("perm_", "temp_");
-                    let new_path = cache_dir.join(&new_filename);
-                    std::fs::rename(entry.path(), &new_path)
-                        .map_err(|e| format!("Ошибка переименования: {}", e))?;
-                    println!("Rust: Кэш возвращен в temp: {}", new_filename);
-                    return Ok(());
-                }
-            }
-        }
+    #[test]
+    fn cache_name_is_unique_per_track() {
+        let first = cache_file_name("temp", "yandex", "123");
+        let second = cache_file_name("temp", "yandex", "124");
+        assert_ne!(first, second);
+        assert!(first.ends_with(".mp3"));
     }
-    Ok(())
+
+    #[test]
+    fn cache_name_is_stable() {
+        assert_eq!(
+            cache_file_name("perm", "audius", "abc"),
+            cache_file_name("perm", "audius", "abc")
+        );
+    }
+
+    #[test]
+    fn extension_filter_is_consistent() {
+        assert!(is_supported_audio_ext("MP3"));
+        assert!(is_supported_audio_ext("m4a"));
+        assert!(is_supported_audio_ext("wav"));
+        assert!(!is_supported_audio_ext("opus"));
+        assert!(!is_supported_audio_ext("webm"));
+        assert!(!is_supported_audio_ext("txt"));
+    }
+
+    #[test]
+    fn recognises_current_and_old_cache_names() {
+        assert!(is_current_cache_name(
+            "temp_yandex_0123456789abcdef0123456789abcdef.mp3"
+        ));
+        assert!(is_current_cache_name(
+            "perm_soundcloud_0123456789abcdef0123456789abcdef.mp3"
+        ));
+        assert!(!is_current_cache_name("temp_yandex_Song_Title.mp3"));
+        assert!(!is_current_cache_name("temp_yandex_short.mp3"));
+        assert!(!is_current_cache_name("other_yandex_0123456789abcdef0123456789abcdef.mp3"));
+    }
 }

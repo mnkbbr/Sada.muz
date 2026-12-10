@@ -1,18 +1,26 @@
-use std::process::{Command, Stdio};
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
-use tauri::Emitter;
+use std::process::{Command, Stdio};
+
+use super::{format_duration, unique_suffix, ytdlp_path};
 
 pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String> {
-    let output = Command::new("C:\\bin\\yt-dlp.exe")
-        .args(&[
+    let query = query.to_string();
+    tokio::task::spawn_blocking(move || search_tracks_blocking(&query))
+        .await
+        .map_err(|e| format!("Ошибка поиска: {}", e))?
+}
+
+fn search_tracks_blocking(query: &str) -> Result<Vec<serde_json::Value>, String> {
+    let output = Command::new(ytdlp_path())
+        .args([
             "--dump-json",
             "--no-warnings",
             "--flat-playlist",
-            &format!("scsearch5:{}", query)
+            &format!("scsearch5:{}", query),
         ])
         .output()
-        .map_err(|e| format!("Не удалось запустить yt-dlp. Убедись, что он в PATH. Ошибка: {}", e))?;
+        .map_err(|e| format!("Не удалось запустить yt-dlp. Убедись, что он установлен. Ошибка: {}", e))?;
 
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
@@ -23,33 +31,37 @@ pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String
     let mut results = Vec::new();
 
     for line in stdout.lines() {
-        if line.trim().is_empty() { continue; }
-        
+        if line.trim().is_empty() {
+            continue;
+        }
+
         if let Ok(json) = serde_json::from_str::<Value>(line) {
             let title = json["title"].as_str().unwrap_or("Unknown").to_string();
             let artist = json["uploader"].as_str().unwrap_or("Unknown").to_string();
-            let url = json["webpage_url"].as_str().unwrap_or("").to_string();
-            
-            let duration_secs = json["duration"].as_f64().unwrap_or(0.0) as u64;
-            let duration_str = format!("{}:{:02}", duration_secs / 60, duration_secs % 60);
 
-            // === ПОИСК ОБЛОЖКИ ===
+            // В flat-выдаче yt-dlp обычно отдаёт url, а не webpage_url.
+            let url = json["webpage_url"]
+                .as_str()
+                .or_else(|| json["url"].as_str())
+                .unwrap_or("")
+                .to_string();
+
+            let duration_str = json["duration"]
+                .as_f64()
+                .map(|secs| format_duration(secs.max(0.0) as u64))
+                .unwrap_or_else(|| "0:00".to_string());
+
             let mut cover_url = String::new();
-            
-            // 1. Пробуем поле thumbnail
+
             if let Some(thumb) = json["thumbnail"].as_str() {
                 cover_url = thumb.to_string();
-            } 
-            // 2. Если нет, ищем в массиве thumbnails (берем последний, самый большой)
-            else if let Some(thumbnails) = json["thumbnails"].as_array() {
+            } else if let Some(thumbnails) = json["thumbnails"].as_array() {
                 if let Some(last) = thumbnails.last() {
                     if let Some(url) = last["url"].as_str() {
                         cover_url = url.to_string();
                     }
                 }
-            }
-            // 3. Если нет, пробуем artwork_url (иногда встречается)
-            else if let Some(art) = json["artwork_url"].as_str() {
+            } else if let Some(art) = json["artwork_url"].as_str() {
                 cover_url = art.to_string();
             }
 
@@ -68,19 +80,14 @@ pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String
 }
 
 // Импорт плейлиста по ссылке
-pub async fn get_playlist_tracks<F>(url: &str, mut on_track: F) -> Result<Vec<serde_json::Value>, String> 
-where 
-    F: FnMut(usize, serde_json::Value)
+pub async fn get_playlist_tracks<F>(url: &str, mut on_track: F) -> Result<Vec<serde_json::Value>, String>
+where
+    F: FnMut(usize, serde_json::Value),
 {
-    let mut child = Command::new("C:\\bin\\yt-dlp.exe")
-        .args(&[
-            "--dump-json",
-            "--ignore-errors",
-            "--no-warnings",
-            url
-        ])
+    let mut child = Command::new(ytdlp_path())
+        .args(["--dump-json", "--ignore-errors", "--no-warnings", url])
         .stdout(Stdio::piped())
-        .stderr(Stdio::null()) 
+        .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("Не удалось запустить yt-dlp: {}", e))?;
 
@@ -90,84 +97,112 @@ where
     let mut count = 0;
 
     for line in reader.lines() {
-        if let Ok(line_str) = line {
-            if line_str.trim().is_empty() { continue; }
-            
-            if let Ok(json) = serde_json::from_str::<Value>(&line_str) {
-                count += 1;
+        let Ok(line_str) = line else { continue; };
+        if line_str.trim().is_empty() {
+            continue;
+        }
 
-                let webpage_url = json["webpage_url"].as_str()
-                    .or_else(|| json["url"].as_str())
-                    .unwrap_or("").to_string();
-                
-                if webpage_url.is_empty() { continue; }
+        if let Ok(json) = serde_json::from_str::<Value>(&line_str) {
+            count += 1;
 
-                let title = json["title"].as_str()
-                    .unwrap_or("Без названия")
-                    .to_string();
+            let webpage_url = json["webpage_url"]
+                .as_str()
+                .or_else(|| json["url"].as_str())
+                .unwrap_or("")
+                .to_string();
 
-                let artist = json["uploader"].as_str()
-                    .or_else(|| json["channel"].as_str())
-                    .or_else(|| json["creator"].as_str())
-                    .unwrap_or("Неизвестный исполнитель")
-                    .to_string();
-
-                // Берем обложку
-                let cover_url = json["thumbnail"].as_str()
-                    .or_else(|| json["thumbnails"].as_array().and_then(|a| a.last()).and_then(|t| t["url"].as_str()))
-                    .unwrap_or("").to_string();
-
-                // Берем длительность
-                let duration_str = if let Some(secs) = json["duration"].as_f64() {
-                    format!("{}:{:02}", secs as u64 / 60, secs as u64 % 60)
-                } else {
-                    json["duration_string"].as_str().unwrap_or("0:00").to_string()
-                };
-
-                let track_json = serde_json::json!({
-                    "title": title,
-                    "artist": artist,
-                    "cover_url": cover_url,
-                    "stream_url": webpage_url,
-                    "duration": duration_str,
-                    "source": "soundcloud"
-                });
-
-                on_track(count, track_json.clone());
-                results.push(track_json);
+            if webpage_url.is_empty() {
+                continue;
             }
+
+            let title = json["title"].as_str().unwrap_or("Без названия").to_string();
+
+            let artist = json["uploader"]
+                .as_str()
+                .or_else(|| json["channel"].as_str())
+                .or_else(|| json["creator"].as_str())
+                .unwrap_or("Неизвестный исполнитель")
+                .to_string();
+
+            let cover_url = json["thumbnail"]
+                .as_str()
+                .or_else(|| {
+                    json["thumbnails"]
+                        .as_array()
+                        .and_then(|a| a.last())
+                        .and_then(|t| t["url"].as_str())
+                })
+                .unwrap_or("")
+                .to_string();
+
+            let duration_str = if let Some(secs) = json["duration"].as_f64() {
+                format_duration(secs.max(0.0) as u64)
+            } else {
+                json["duration_string"].as_str().unwrap_or("0:00").to_string()
+            };
+
+            let track_json = serde_json::json!({
+                "title": title,
+                "artist": artist,
+                "cover_url": cover_url,
+                "stream_url": webpage_url,
+                "duration": duration_str,
+                "source": "soundcloud"
+            });
+
+            on_track(count, track_json.clone());
+            results.push(track_json);
         }
     }
 
-    let _ = child.wait();
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if results.is_empty() && !status.success() {
+        return Err("yt-dlp не смог прочитать плейлист по этой ссылке".to_string());
+    }
+
     Ok(results)
 }
 
 pub async fn get_track_bytes(url: &str) -> Result<Vec<u8>, String> {
-    let temp_dir = std::env::temp_dir();
-    let temp_path = temp_dir.join(format!("sadamuz_sc_{}.mp3", std::process::id()));
+    let url = url.to_string();
+    tokio::task::spawn_blocking(move || get_track_bytes_blocking(&url))
+        .await
+        .map_err(|e| format!("Ошибка загрузки: {}", e))?
+}
+
+fn get_track_bytes_blocking(url: &str) -> Result<Vec<u8>, String> {
+    let temp_path = std::env::temp_dir().join(format!(
+        "sadamuz_sc_{}_{}.mp3",
+        std::process::id(),
+        unique_suffix()
+    ));
     let temp_path_str = temp_path.to_str().ok_or("Ошибка пути")?;
 
-    let output = Command::new("C:\\bin\\yt-dlp.exe")
-        .args(&[
+    let output = Command::new(ytdlp_path())
+        .args([
             "-x",
-            "--audio-format", "mp3",
-            "-o", temp_path_str,
+            "--audio-format",
+            "mp3",
+            "--audio-quality",
+            "0",
+            "-o",
+            temp_path_str,
             "--no-playlist",
             "--no-part",
-            "--file-access-retries", "10", 
-            "--retries", "10",            
-            url
+            "--file-access-retries",
+            "10",
+            "--retries",
+            "10",
+            url,
         ])
         .output()
         .map_err(|e| format!("Ошибка запуска yt-dlp: {}", e))?;
 
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
+        let _ = std::fs::remove_file(&temp_path);
         return Err(format!("yt-dlp download error: {}", err));
     }
-
-    std::thread::sleep(std::time::Duration::from_millis(300));
 
     let bytes = std::fs::read(&temp_path).map_err(|e| format!("Ошибка чтения файла: {}", e))?;
     let _ = std::fs::remove_file(&temp_path);
