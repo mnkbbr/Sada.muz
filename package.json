@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
     "test": "node tests/frontend-smoke.mjs",
     "clean": "cargo clean --manifest-path src-tauri/Cargo.toml"
   },

@@ -1,8 +1,10 @@
-use serde_json::Value;
 use std::process::Command;
 
-use super::{format_duration, unique_suffix, ytdlp_path};
+use serde_json::Value;
 
+use super::{ffmpeg_path, format_duration, hide_console, unique_suffix, ytdlp_path};
+
+// Поиск через yt-dlp (ytsearch)
 pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String> {
     let query = query.to_string();
     tokio::task::spawn_blocking(move || search_tracks_blocking(&query))
@@ -11,14 +13,16 @@ pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String
 }
 
 fn search_tracks_blocking(query: &str) -> Result<Vec<serde_json::Value>, String> {
-    let output = Command::new(ytdlp_path())
-        .args([
-            "--dump-json",
-            "--no-playlist",
-            "--no-warnings",
-            "--flat-playlist",
-            &format!("ytsearch5:{}", query),
-        ])
+    let mut cmd = Command::new(ytdlp_path());
+    cmd.args([
+        "--dump-json",
+        "--flat-playlist",
+        "--no-warnings",
+        &format!("ytsearch5:{}", query),
+    ]);
+    hide_console(&mut cmd);
+
+    let output = cmd
         .output()
         .map_err(|e| format!("Не удалось запустить yt-dlp: {}", e))?;
 
@@ -37,6 +41,7 @@ fn search_tracks_blocking(query: &str) -> Result<Vec<serde_json::Value>, String>
 
         if let Ok(json) = serde_json::from_str::<Value>(line) {
             let title = json["title"].as_str().unwrap_or("Unknown").to_string();
+
             let artist = json["channel"]
                 .as_str()
                 .or_else(|| json["uploader"].as_str())
@@ -74,6 +79,7 @@ fn search_tracks_blocking(query: &str) -> Result<Vec<serde_json::Value>, String>
     Ok(results)
 }
 
+// Скачивание аудио через yt-dlp
 pub async fn get_track_bytes(url: &str) -> Result<Vec<u8>, String> {
     let url = url.to_string();
     tokio::task::spawn_blocking(move || get_track_bytes_blocking(&url))
@@ -89,25 +95,35 @@ fn get_track_bytes_blocking(url: &str) -> Result<Vec<u8>, String> {
     ));
     let temp_path_str = temp_path.to_str().ok_or("Ошибка пути")?;
 
-    let output = Command::new(ytdlp_path())
-        .args([
-            "-f",
-            "bestaudio/best",
-            "-x",
-            "--audio-format",
-            "mp3",
-            "--audio-quality",
-            "0",
-            "-o",
-            temp_path_str,
-            "--no-playlist",
-            "--no-part",
-            "--file-access-retries",
-            "10",
-            "--retries",
-            "10",
-            url,
-        ])
+    let ffmpeg_dir = ffmpeg_path()
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let mut cmd = Command::new(ytdlp_path());
+    cmd.args([
+        "-f",
+        "bestaudio/best",
+        "-x",
+        "--audio-format",
+        "mp3",
+        "--audio-quality",
+        "0",
+        "--ffmpeg-location",
+        &ffmpeg_dir,
+        "-o",
+        temp_path_str,
+        "--no-playlist",
+        "--no-part",
+        "--file-access-retries",
+        "10",
+        "--retries",
+        "10",
+        url,
+    ]);
+    hide_console(&mut cmd);
+
+    let output = cmd
         .output()
         .map_err(|e| format!("Ошибка запуска yt-dlp: {}", e))?;
 
