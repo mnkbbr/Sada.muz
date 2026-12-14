@@ -13,6 +13,14 @@ pub struct Settings {
     pub media_lib_dir: PathBuf,
     pub filter_youtube: bool,
     pub yandex_lossless: bool,
+    pub eq_enabled: bool,
+    #[serde(default = "default_eq_bands")]
+    pub eq_bands: [f32; 5],
+    pub normalization: bool,
+}
+
+fn default_eq_bands() -> [f32; 5] {
+    [0.0; 5]
 }
 
 impl Default for Settings {
@@ -25,6 +33,9 @@ impl Default for Settings {
             filter_audius: true,
             filter_youtube: true,
             yandex_lossless: false,
+            eq_enabled: false,
+            eq_bands: [0.0; 5],
+            normalization: false,
             media_lib_dir: (dirs::audio_dir().unwrap_or(PathBuf::from("."))),
         }
     }

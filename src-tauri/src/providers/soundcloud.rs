@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
-use super::{ffmpeg_path, format_duration, hide_console, unique_suffix, ytdlp_path};
+use super::{configure_ffmpeg, ffmpeg_status, format_duration, hide_console, unique_suffix, ytdlp_path};
 
 pub async fn search_tracks(query: &str) -> Result<Vec<serde_json::Value>, String> {
     let query = query.to_string();
@@ -186,20 +186,22 @@ fn get_track_bytes_blocking(url: &str) -> Result<Vec<u8>, String> {
     ));
     let temp_path_str = temp_path.to_str().ok_or("Ошибка пути")?;
 
-    let ffmpeg_dir = ffmpeg_path()
-        .parent()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_default();
+    let (ffmpeg, ffmpeg_ok) = ffmpeg_status();
+    if !ffmpeg_ok {
+        return Err(format!(
+            "ffmpeg не найден или не запускается ({}). Положите ffmpeg.exe в C:\\bin или задайте SADAMUZ_FFMPEG.",
+            ffmpeg.display()
+        ));
+    }
 
     let mut cmd = Command::new(ytdlp_path());
+    configure_ffmpeg(&mut cmd);
     cmd.args([
         "-x",
         "--audio-format",
         "mp3",
         "--audio-quality",
         "0",
-        "--ffmpeg-location",
-        &ffmpeg_dir,
         "-o",
         temp_path_str,
         "--no-playlist",

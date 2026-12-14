@@ -89,6 +89,31 @@ description = "Allow get_local_duration"
 commands.allow = ["get_local_duration"]
 
 [[permission]]
+identifier = "allow-get-lyrics"
+description = "Allow get_lyrics"
+commands.allow = ["get_lyrics"]
+
+[[permission]]
+identifier = "allow-update-smtc"
+description = "Allow update_smtc"
+commands.allow = ["update_smtc"]
+
+[[permission]]
+identifier = "allow-update-discord"
+description = "Allow update_discord"
+commands.allow = ["update_discord"]
+
+[[permission]]
+identifier = "allow-get-spectrum"
+description = "Allow get_spectrum"
+commands.allow = ["get_spectrum"]
+
+[[permission]]
+identifier = "allow-set-audio-fx"
+description = "Allow set_audio_fx"
+commands.allow = ["set_audio_fx"]
+
+[[permission]]
 identifier = "allow-search-all"
 description = "Allow search_all"
 commands.allow = ["search_all"]
@@ -137,3 +162,18 @@ commands.allow = ["revert_cache_to_temp"]
 identifier = "allow-clear-all-cache"
 description = "Allow clear_all_cache"
 commands.allow = ["clear_all_cache"]
+
+[[permission]]
+identifier = "allow-cache-info"
+description = "Allow cache_info"
+commands.allow = ["cache_info"]
+
+[[permission]]
+identifier = "allow-cache-files"
+description = "Allow cache_files"
+commands.allow = ["cache_files"]
+
+[[permission]]
+identifier = "allow-delete-cache-file"
+description = "Allow delete_cache_file"
+commands.allow = ["delete_cache_file"]

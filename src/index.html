@@ -38,8 +38,10 @@
             <section id="search-tab" class="tab-content active">
                 <h1>Поиск <span>музыки</span></h1>
                 <div style="display: flex; gap: 10px; margin-bottom: 20px;">
-                    <input type="text" class="search-bar" id="search-input" placeholder="Введите название трека или исполнителя..." style="flex: 1; margin-bottom: 0;">
+                    <input type="text" class="search-bar" id="search-input" list="search-history" placeholder="Введите название трека или исполнителя..." style="flex: 1; margin-bottom: 0;">
                 </div>
+
+                <datalist id="search-history"></datalist>
 
                 <div id="search-errors" class="search-errors"></div>
 
@@ -63,7 +65,11 @@
                                 border: 2px solid #000;
                                 display: flex; align-items: center; justify-content: center;
                             ">
-                                🎵
+                                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 22px; height: 22px; color: var(--text-dim);" aria-hidden="true">
+                                    <path d="M9 18V5l12-2v13"></path>
+                                    <circle cx="6" cy="18" r="3"></circle>
+                                    <circle cx="18" cy="16" r="3"></circle>
+                                </svg>
                             </div>
                         </div>
 
@@ -87,6 +93,14 @@
                             <button id="open-import-modal-btn" style="background-color: transparent; color: var(--mint-bright); border: 1px solid var(--mint-bright); padding: 0.8rem 1.5rem; border-radius: 12px; font-weight: 700; cursor: pointer; font-size: 0.9rem; transition: all 0.2s;">Импорт плейлиста</button>
                             <button id="create-playlist-btn" style="background-color: var(--mint-bright); color: var(--black-deep); border: none; padding: 0.8rem 1.5rem; border-radius: 12px; font-weight: 700; cursor: pointer; font-size: 0.9rem; transition: transform 0.2s;">+ Создать плейлист</button>
                         </div>
+                    </div>
+                    <div class="library-toolbar">
+                        <input type="text" class="search-bar library-search" id="library-search" placeholder="Поиск по плейлистам и трекам...">
+                        <select class="library-sort" id="library-sort">
+                            <option value="default">По умолчанию</option>
+                            <option value="name">По названию</option>
+                            <option value="tracks">По количеству треков</option>
+                        </select>
                     </div>
                     <div class="playlists-grid" id="playlists-grid"></div>
                     <div class="library-grid"></div>
@@ -114,6 +128,7 @@
                             </svg>
                         </button>
                     </div>
+                    <input type="text" class="search-bar playlist-track-search" id="playlist-track-search" placeholder="Поиск в плейлисте...">
                     <div class="track-list" id="playlist-detail-tracks"></div>
                 </div>
             </section>
@@ -175,6 +190,15 @@
                     
                     <div style="margin-top: 1rem; display: flex; justify-content: flex-end;">
                         <button id="save-settings-btn" style="background-color: var(--mint-bright); color: var(--black-deep); border: none; padding: 1rem 2rem; border-radius: 12px; font-weight: 700; cursor: pointer; font-size: 1rem; transition: transform 0.2s;">Сохранить настройки</button>
+                    </div>
+
+                    <div class="settings-group">
+                        <h3>Кэш</h3>
+                        <p id="cache-info" class="cache-info">Загрузка...</p>
+                        <div style="display: flex; gap: 10px; margin-bottom: 1rem;">
+                            <button id="cache-refresh-btn" style="background: var(--black-soft); border: 1px solid var(--black-border); color: #fff; padding: 0.6rem 1rem; border-radius: 8px; cursor: pointer; font-weight: 600;">Обновить</button>
+                        </div>
+                        <div id="cache-list" class="cache-list"></div>
                     </div>
 
                     <div class="settings-group">
@@ -262,6 +286,72 @@
                             </label>
                         </div>
                     </div>
+
+                    <div class="settings-group">
+                        <h3>Эквалайзер и нормализация</h3>
+
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <h4>Эквалайзер</h4>
+                                <p>5 полос; изменения применяются к следующему треку</p>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" id="eq-enabled">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+
+                        <div class="eq-bands" id="eq-bands">
+                            <div class="eq-band">
+                                <span class="eq-name">Бас</span>
+                                <span class="eq-freq">80 Гц</span>
+                                <input type="range" class="eq-band-input" data-band="0" min="-12" max="12" step="1" value="0">
+                                <span class="eq-value" data-band="0">0</span>
+                            </div>
+                            <div class="eq-band">
+                                <span class="eq-name">Низ</span>
+                                <span class="eq-freq">250 Гц</span>
+                                <input type="range" class="eq-band-input" data-band="1" min="-12" max="12" step="1" value="0">
+                                <span class="eq-value" data-band="1">0</span>
+                            </div>
+                            <div class="eq-band">
+                                <span class="eq-name">Середина</span>
+                                <span class="eq-freq">1 кГц</span>
+                                <input type="range" class="eq-band-input" data-band="2" min="-12" max="12" step="1" value="0">
+                                <span class="eq-value" data-band="2">0</span>
+                            </div>
+                            <div class="eq-band">
+                                <span class="eq-name">Верх</span>
+                                <span class="eq-freq">4 кГц</span>
+                                <input type="range" class="eq-band-input" data-band="3" min="-12" max="12" step="1" value="0">
+                                <span class="eq-value" data-band="3">0</span>
+                            </div>
+                            <div class="eq-band">
+                                <span class="eq-name">Воздух</span>
+                                <span class="eq-freq">12 кГц</span>
+                                <input type="range" class="eq-band-input" data-band="4" min="-12" max="12" step="1" value="0">
+                                <span class="eq-value" data-band="4">0</span>
+                            </div>
+                        </div>
+
+                        <div class="eq-presets">
+                            <button class="eq-preset" data-preset="flat">Ровно</button>
+                            <button class="eq-preset" data-preset="bass">Бас</button>
+                            <button class="eq-preset" data-preset="vocal">Вокал</button>
+                            <button class="eq-preset" data-preset="rock">Рок</button>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <h4>Нормализация громкости</h4>
+                                <p>Выравнивает тихие и перегруженные треки (AGC)</p>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" id="normalization">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
                 </div>
             </section>
         </main>
@@ -323,6 +413,13 @@
         </div>
 
         <div class="player-extra">
+            <button class="control-btn" id="visualizer-btn" title="Визуализатор">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width: 20px; height: 20px;"><line x1="4" y1="20" x2="4" y2="10"></line><line x1="9" y1="20" x2="9" y2="5"></line><line x1="14" y1="20" x2="14" y2="13"></line><line x1="19" y1="20" x2="19" y2="8"></line></svg>
+            </button>
+            <button class="control-btn" id="lyrics-btn" title="Текст песни" style="font-weight: 700; font-size: 0.9rem;">Aa</button>
+            <button class="control-btn" id="queue-btn" title="Очередь">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px;"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+            </button>
             <button class="control-btn" id="mute-btn" title="Звук">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
             </button>
@@ -331,6 +428,38 @@
             </div>
         </div>
     </footer>
+
+    <!-- ВИЗУАЛИЗАТОР -->
+    <div id="visualizer-panel" class="visualizer-panel">
+        <canvas id="visualizer-canvas"></canvas>
+    </div>
+
+    <!-- ПАНЕЛЬ ОЧЕРЕДИ -->
+    <aside id="queue-panel" class="queue-panel">
+        <div class="queue-header">
+            <h3>Очередь</h3>
+            <button id="queue-close-btn" class="queue-close" title="Закрыть">×</button>
+        </div>
+        <div id="queue-list" class="queue-list"></div>
+        <div class="queue-footer">
+            <button id="queue-clear-btn" class="queue-clear">Очистить очередь</button>
+        </div>
+    </aside>
+
+    <!-- ПРОГРЕСС СИНХРОНИЗАЦИИ -->
+    <div id="sync-progress" class="sync-progress" style="display: none;">
+        <span class="sync-spinner"></span>
+        <span id="sync-progress-text">Синхронизация...</span>
+    </div>
+
+    <!-- ТЕКСТ ПЕСНИ -->
+    <div id="lyrics-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 1500; justify-content: center; align-items: center;">
+        <div style="background: var(--black-rich); border: 1px solid var(--black-soft); border-radius: 16px; padding: 2rem; width: 560px; max-width: 92%; max-height: 80vh; display: flex; flex-direction: column;">
+            <h3 style="color: #fff; margin-bottom: 1rem; font-size: 1.2rem;">Текст песни</h3>
+            <pre id="lyrics-text" style="flex: 1; overflow-y: auto; color: var(--text-muted); white-space: pre-wrap; font-family: inherit; font-size: 0.9rem; line-height: 1.6; margin-bottom: 1rem;"></pre>
+            <button id="close-lyrics-btn" style="background: var(--black-soft); color: #fff; border: none; padding: 0.8rem 1.5rem; border-radius: 8px; cursor: pointer; font-weight: 600;">Закрыть</button>
+        </div>
+    </div>
 
     <!-- МОДАЛЬНОЕ ОКНО ВЫБОРА ПЛЕЙЛИСТА -->
     <div id="playlist-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.7); z-index: 1000; justify-content: center; align-items: center;">

@@ -2,16 +2,27 @@ mod providers;
 mod secrets;
 mod settings;
 mod media_lib;
+mod audio_fx;
+mod media_keys;
+mod smtc;
+mod discord;
 
+use audio_fx::{AudioFx, EqSource, TapSource};
 use crossbeam_channel::{unbounded, Sender};
 use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
+use rustfft::num_complex::Complex32;
+use rustfft::FftPlanner;
+use std::collections::VecDeque;
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use yamuse::Client;
 use settings::{Settings, load_settings_from_file, save_settings_to_file};
 use tauri::{Emitter, Manager};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
 
 enum AudioCommand {
     Play(Vec<u8>),
@@ -20,6 +31,7 @@ enum AudioCommand {
     Seek(f64),
     GetPosition(Sender<f64>),
     SetVolume(f32),
+    SetFx(AudioFx),
 }
 
 pub struct AppState {
@@ -27,6 +39,7 @@ pub struct AppState {
     ym_client: Mutex<Option<Client>>,
     settings: Mutex<Settings>,
     play_seq: AtomicU64,
+    spectrum: Arc<Mutex<VecDeque<f32>>>,
 }
 
 fn is_latest_request(state: &AppState, request_id: u64) -> bool {
@@ -40,6 +53,10 @@ struct PlaylistData {
     tracks: Vec<serde_json::Value>,
     #[serde(default)]
     cover: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    source_url: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -61,7 +78,40 @@ fn provider_error(provider: &str, message: impl Into<String>) -> ProviderError {
     }
 }
 
-fn spawn_audio_thread(app_handle: tauri::AppHandle) -> Sender<AudioCommand> {
+type BufferedDecoder = Decoder<Cursor<Arc<[u8]>>>;
+
+fn create_decoder(bytes: Arc<[u8]>) -> Option<BufferedDecoder> {
+    Decoder::new(Cursor::new(bytes)).ok()
+}
+
+fn append_with_fx(
+    player: &Player,
+    decoder: BufferedDecoder,
+    fx: &AudioFx,
+    spectrum: Arc<Mutex<VecDeque<f32>>>,
+) {
+    let agc = AudioFx::agc_settings();
+    match (fx.eq_enabled, fx.normalization) {
+        (false, false) => player.append(TapSource::new(decoder, spectrum)),
+        (true, false) => player.append(TapSource::new(
+            EqSource::new(decoder, fx.eq_bands),
+            spectrum,
+        )),
+        (false, true) => player.append(TapSource::new(
+            decoder.automatic_gain_control(agc),
+            spectrum,
+        )),
+        (true, true) => player.append(TapSource::new(
+            EqSource::new(decoder, fx.eq_bands).automatic_gain_control(agc),
+            spectrum,
+        )),
+    }
+}
+
+fn spawn_audio_thread(
+    app_handle: tauri::AppHandle,
+    spectrum: Arc<Mutex<VecDeque<f32>>>,
+) -> Sender<AudioCommand> {
     let (tx, rx) = unbounded::<AudioCommand>();
     std::thread::spawn(move || {
         let sink = match DeviceSinkBuilder::open_default_sink() {
@@ -75,6 +125,10 @@ fn spawn_audio_thread(app_handle: tauri::AppHandle) -> Sender<AudioCommand> {
         let player = Player::connect_new(sink.mixer());
         
         let mut is_currently_playing = false;
+        let mut is_paused = false;
+        let mut fx = AudioFx::default();
+        let mut current_audio: Option<Arc<[u8]>> = None;
+        let mut position_offset = Duration::ZERO;
 
         loop {
             if is_currently_playing && player.empty() {
@@ -85,26 +139,90 @@ fn spawn_audio_thread(app_handle: tauri::AppHandle) -> Sender<AudioCommand> {
             match rx.recv_timeout(std::time::Duration::from_millis(100)) {
                 Ok(AudioCommand::Play(bytes)) => {
                     player.stop();
-                    let cursor = Cursor::new(bytes);
-                    if let Ok(source) = Decoder::new(cursor) {
-                        player.append(source);
-                        player.play();
-                        is_currently_playing = true;
-                    } else {
-                        let _ = app_handle.emit("playback-error", "Не удалось декодировать аудио");
-                        is_currently_playing = false;
+
+                    let shared: Arc<[u8]> = Arc::from(bytes);
+                    current_audio = Some(shared.clone());
+                    position_offset = Duration::ZERO;
+                    is_paused = false;
+
+                    match create_decoder(shared) {
+                        Some(decoder) => {
+                            if let Ok(mut buffer) = spectrum.lock() {
+                                buffer.clear();
+                            }
+                            append_with_fx(&player, decoder, &fx, spectrum.clone());
+                            player.play();
+                            is_currently_playing = true;
+                        }
+                        None => {
+                            let _ = app_handle.emit("playback-error", "Не удалось декодировать аудио");
+                            is_currently_playing = false;
+                        }
                     }
                 }
-                Ok(AudioCommand::Pause) => player.pause(),
-                Ok(AudioCommand::Resume) => player.play(),
+                Ok(AudioCommand::Pause) => {
+                    player.pause();
+                    is_paused = true;
+                }
+                Ok(AudioCommand::Resume) => {
+                    player.play();
+                    is_paused = false;
+                }
                 Ok(AudioCommand::Seek(secs)) => {
-                    let _ = player.try_seek(std::time::Duration::from_secs_f64(secs));
+                    let target = Duration::from_secs_f64(secs.max(0.0));
+
+                    if player.try_seek(target).is_ok() {
+                        position_offset = Duration::ZERO;
+                    } else if let Some(bytes) = current_audio.clone() {
+                        // MP3/некоторые контейнеры у Symphonia умеют только seek вперёд.
+                        // Пересобираем декодер с начала и перематываем вперёд до цели.
+                        if let Some(mut decoder) = create_decoder(bytes) {
+                            if target.is_zero() || decoder.try_seek(target).is_ok() {
+                                player.stop();
+                                append_with_fx(&player, decoder, &fx, spectrum.clone());
+                                position_offset = target;
+
+                                if is_paused {
+                                    player.pause();
+                                } else {
+                                    player.play();
+                                }
+                                is_currently_playing = true;
+                            }
+                        }
+                    }
                 }
                 Ok(AudioCommand::GetPosition(reply_tx)) => {
-                    let pos = player.get_pos().as_secs_f64();
+                    let pos = position_offset.as_secs_f64() + player.get_pos().as_secs_f64();
                     let _ = reply_tx.send(pos);
                 }
                 Ok(AudioCommand::SetVolume(vol)) => player.set_volume(vol),
+                Ok(AudioCommand::SetFx(new_fx)) => {
+                    if new_fx == fx {
+                        continue;
+                    }
+
+                    fx = new_fx;
+
+                    if !player.empty() {
+                        if let Some(bytes) = current_audio.clone() {
+                            let target = position_offset + player.get_pos();
+                            if let Some(mut decoder) = create_decoder(bytes) {
+                                if target.is_zero() || decoder.try_seek(target).is_ok() {
+                                    player.stop();
+                                    append_with_fx(&player, decoder, &fx, spectrum.clone());
+                                    position_offset = target;
+
+                                    if is_paused {
+                                        player.pause();
+                                    } else {
+                                        player.play();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                 Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
             }
@@ -375,6 +493,10 @@ fn save_settings(new_settings: Settings, state: tauri::State<'_, AppState>) -> R
         *settings_guard = new_settings.clone();
     }
 
+    let _ = state
+        .audio_tx
+        .send(AudioCommand::SetFx(AudioFx::from(&new_settings)));
+
     let mut client_guard = state.ym_client.lock().map_err(|e| e.to_string())?;
     if new_settings.token_yandex.trim().is_empty() {
         *client_guard = None;
@@ -412,6 +534,140 @@ async fn get_local_duration(path: String) -> Result<f64, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn update_smtc(
+    app: tauri::AppHandle,
+    title: String,
+    artist: String,
+    playing: bool,
+    position: f64,
+    duration: f64,
+) -> Result<(), String> {
+    app.run_on_main_thread(move || {
+        let _ = smtc::update(&title, &artist, playing, position, duration);
+    })
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_audio_fx(
+    eq_enabled: bool,
+    eq_bands: Vec<f32>,
+    normalization: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    if eq_bands.len() != 5 {
+        return Err("Ожидается 5 полос эквалайзера".to_string());
+    }
+
+    let mut bands = [0.0f32; 5];
+    for (index, value) in eq_bands.iter().enumerate() {
+        bands[index] = value.clamp(-12.0, 12.0);
+    }
+
+    let _ = state.audio_tx.send(AudioCommand::SetFx(AudioFx {
+        eq_enabled: eq_enabled && !normalization,
+        eq_bands: bands,
+        normalization,
+    }));
+
+    Ok(())
+}
+
+#[tauri::command]
+fn get_spectrum(state: tauri::State<'_, AppState>) -> Result<Vec<f32>, String> {
+    const FFT_SIZE: usize = 2048;
+    const BANDS: usize = 32;
+
+    let samples: Vec<f32> = {
+        let buffer = state.spectrum.lock().map_err(|e| e.to_string())?;
+        buffer.iter().copied().collect()
+    };
+
+    if samples.is_empty() {
+        return Ok(vec![0.0; BANDS]);
+    }
+
+    let mut input = vec![Complex32::new(0.0, 0.0); FFT_SIZE];
+    let start = samples.len().saturating_sub(FFT_SIZE);
+    for (index, sample) in samples[start..].iter().enumerate() {
+        let window = 0.5
+            - 0.5
+                * ((2.0 * std::f32::consts::PI * index as f32 / (FFT_SIZE - 1) as f32).cos());
+        input[index] = Complex32::new(sample * window, 0.0);
+    }
+
+    let mut planner = FftPlanner::new();
+    let fft = planner.plan_fft_forward(FFT_SIZE);
+    fft.process(&mut input);
+
+    let mut bands = vec![0.0f32; BANDS];
+    for index in 1..FFT_SIZE / 2 {
+        let magnitude = input[index].norm();
+        let band = ((index as f32 / (FFT_SIZE / 2) as f32) * BANDS as f32).floor() as usize;
+        if band < BANDS {
+            bands[band] = bands[band].max(magnitude);
+        }
+    }
+
+    let maximum = bands.iter().copied().fold(0.0f32, f32::max).max(1e-6);
+    for value in &mut bands {
+        *value = (*value / maximum).sqrt().min(1.0);
+    }
+
+    Ok(bands)
+}
+
+#[tauri::command]
+async fn update_discord(
+    title: String,
+    artist: String,
+    playing: bool,
+    position: f64,
+    duration: f64,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        discord::update(&title, &artist, playing, position, duration)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_lyrics(
+    track_id: String,
+    source: String,
+    path: Option<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    if source == "yandex" {
+        let client = {
+            let guard = state.ym_client.lock().map_err(|e| e.to_string())?;
+            guard.as_ref().ok_or("Токен Яндекса не установлен")?.clone()
+        };
+
+        let lyrics = client
+            .track_lyrics(&track_id, yamuse::types::LyricsFormat::Lrc)
+            .await
+            .map_err(|e| format!("Не удалось получить текст: {}", e))?;
+
+        return lyrics
+            .text(client.transport())
+            .await
+            .map_err(|e| format!("Не удалось загрузить текст: {}", e));
+    }
+
+    if let Some(path) = path {
+        let lrc_path = std::path::Path::new(&path).with_extension("lrc");
+        if lrc_path.is_file() {
+            return std::fs::read_to_string(lrc_path)
+                .map_err(|e| format!("Не удалось прочитать .lrc: {}", e));
+        }
+    }
+
+    Err("Текст доступен для Яндекс.Музыки и локальных .lrc".to_string())
 }
 
 #[tauri::command]
@@ -604,17 +860,68 @@ pub fn run() {
         None
     };
 
+    let spectrum: Arc<Mutex<VecDeque<f32>>> =
+        Arc::new(Mutex::new(VecDeque::with_capacity(4096)));
+
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .setup(move |app| {
             let app_handle = app.handle().clone();
-            let audio_tx = spawn_audio_thread(app_handle);
+            let audio_tx = spawn_audio_thread(app_handle.clone(), spectrum.clone());
+            let initial_fx = AudioFx::from(&settings);
+            let _ = audio_tx.send(AudioCommand::SetFx(initial_fx));
+            media_keys::spawn(app_handle);
             
             app.manage(AppState {
                 audio_tx,
                 ym_client: Mutex::new(ym_client),
                 settings: Mutex::new(settings),
                 play_seq: AtomicU64::new(0),
+                spectrum,
             });
+
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(err) = smtc::init(&window, app.handle().clone()) {
+                    eprintln!("Rust: SMTC недоступен: {}", err);
+                }
+
+                let window_clone = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = window_clone.hide();
+                    }
+                });
+            }
+
+            let show = MenuItem::with_id(app, "show", "Показать", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &quit])?;
+
+            let mut tray = TrayIconBuilder::new()
+                .menu(&menu)
+                .show_menu_on_left_click(true)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+
+            tray.build(app)?;
             
             Ok(())
         })
@@ -629,12 +936,17 @@ pub fn run() {
             media_lib::copy_dir_to_ml,
             media_lib::get_local_tracks,
             play_local_file, get_local_duration, search_all,
+            get_lyrics, update_smtc,
+            update_discord, get_spectrum, set_audio_fx,
             make_cache_permanent, revert_cache_to_temp,
             play_youtube_track, search_youtube,
             import_soundcloud_playlist,
             import_yandex_playlist,
             save_playlists, load_playlists,
             media_lib::clear_all_cache,
+            media_lib::cache_info,
+            media_lib::cache_files,
+            media_lib::delete_cache_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

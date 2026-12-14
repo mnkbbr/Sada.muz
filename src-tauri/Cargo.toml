@@ -1,8 +1,8 @@
 [package]
 name = "sadamuz"
-version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+version = "0.2.0"
+description = "Sada.muz — музыкальный плеер для Windows"
+authors = ["sovan"]
 edition = "2021" # <-- Сменил с 2024 на стабильную 2021
 
 [lib]
@@ -13,7 +13,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 yamuse = "0.3"
@@ -27,6 +28,25 @@ crossbeam-channel = "0.5"
 dirs = "5.0.0"
 walkdir = "3.0.0"
 sha2 = "0.10"
+lofty = "0.26.0"
+discord-rich-presence = "1.1.0"
+rustfft = "6.4.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Media",
+    "Media_Control",
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_WinRT",
+] }
 
 [profile.release]
 codegen-units = 1

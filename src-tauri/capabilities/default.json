@@ -23,6 +23,11 @@
   "allow-copy-dir-to-ml",
   "allow-get-local-tracks",
   "allow-get-local-duration",
+  "allow-get-lyrics",
+  "allow-update-smtc",
+  "allow-update-discord",
+  "allow-get-spectrum",
+  "allow-set-audio-fx",
   "allow-search-all",
   "allow-search-youtube",
   "allow-play-youtube-track",
@@ -32,6 +37,9 @@
   "allow-save-playlists",
   "allow-load-playlists",
   "allow-revert-cache-to-temp",
-  "allow-clear-all-cache"
+  "allow-clear-all-cache",
+  "allow-cache-info",
+  "allow-cache-files",
+  "allow-delete-cache-file"
   ]
 }

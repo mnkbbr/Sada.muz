@@ -1,4 +1,11 @@
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
+use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::tag::Accessor;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 use std::{
     fs::{self, create_dir_all},
     path::{Path, PathBuf},
@@ -109,6 +116,137 @@ pub async fn copy_dir_to_ml(path: PathBuf) -> Result<Vec<(PathBuf, String)>, Str
         .map_err(|e| e.to_string())?
 }
 
+fn folder_cover(file_path: &Path) -> Option<String> {
+    let directory = file_path.parent()?;
+    let candidates = [
+        ("cover.jpg", "image/jpeg"),
+        ("folder.jpg", "image/jpeg"),
+        ("front.jpg", "image/jpeg"),
+        ("artwork.jpg", "image/jpeg"),
+        ("cover.png", "image/png"),
+        ("folder.png", "image/png"),
+    ];
+
+    for (name, mime) in candidates {
+        let candidate = directory.join(name);
+        let Ok(metadata) = fs::metadata(&candidate) else {
+            continue;
+        };
+        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 200 * 1024 {
+            continue;
+        }
+        if let Ok(data) = fs::read(&candidate) {
+            return Some(format!("data:{};base64,{}", mime, BASE64.encode(data)));
+        }
+    }
+
+    None
+}
+
+fn local_track_json(file_path: &Path) -> serde_json::Value {
+    let mut title = file_path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let mut artist = "Unknown".to_string();
+    let mut album = String::new();
+    let mut duration = "0:00".to_string();
+    let mut cover_url = String::new();
+
+    if let Ok(tagged) = lofty::read_from_path(file_path) {
+        if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+            if let Some(value) = tag.title() {
+                let value = value.trim();
+                if !value.is_empty() {
+                    title = value.to_string();
+                }
+            }
+
+            if let Some(value) = tag.artist() {
+                let value = value.trim();
+                if !value.is_empty() {
+                    artist = value.to_string();
+                }
+            }
+
+            if let Some(value) = tag.album() {
+                album = value.trim().to_string();
+            }
+
+            if let Some(picture) = tag.pictures().first() {
+                let data = picture.data();
+                if !data.is_empty() && data.len() <= 200 * 1024 {
+                    let mime = picture
+                        .mime_type()
+                        .map(|mime| mime.as_str().to_string())
+                        .unwrap_or_else(|| "image/jpeg".to_string());
+                    cover_url = format!("data:{};base64,{}", mime, BASE64.encode(data));
+                }
+            }
+        }
+
+        let seconds = tagged.properties().duration().as_secs();
+        if seconds > 0 {
+            duration = crate::providers::format_duration(seconds);
+        }
+    }
+
+    if cover_url.is_empty() {
+        if let Some(fallback) = folder_cover(file_path) {
+            cover_url = fallback;
+        }
+    }
+
+    serde_json::json!({
+        "title": title,
+        "artist": artist,
+        "album": album,
+        "file_path": file_path.to_string_lossy().to_string(),
+        "duration": duration,
+        "cover_url": cover_url
+    })
+}
+
+struct CachedTrack {
+    modified: Option<SystemTime>,
+    size: u64,
+    json: serde_json::Value,
+}
+
+static METADATA_CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedTrack>>> = OnceLock::new();
+
+fn local_track_json_cached(file_path: &Path) -> serde_json::Value {
+    let metadata = fs::metadata(file_path).ok();
+    let modified = metadata.as_ref().and_then(|meta| meta.modified().ok());
+    let size = metadata.as_ref().map(|meta| meta.len()).unwrap_or(0);
+
+    let cache = METADATA_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+
+    if let Ok(cache) = cache.lock() {
+        if let Some(entry) = cache.get(file_path) {
+            if entry.modified == modified && entry.size == size {
+                return entry.json.clone();
+            }
+        }
+    }
+
+    let json = local_track_json(file_path);
+
+    if let Ok(mut cache) = cache.lock() {
+        cache.insert(
+            file_path.to_path_buf(),
+            CachedTrack {
+                modified,
+                size,
+                json: json.clone(),
+            },
+        );
+    }
+
+    json
+}
+
 fn collect_local_tracks(media_dir: &str) -> Result<Vec<serde_json::Value>, String> {
     let mut tracks = Vec::new();
     let path = Path::new(media_dir);
@@ -136,19 +274,7 @@ fn collect_local_tracks(media_dir: &str) -> Result<Vec<serde_json::Value>, Strin
             continue;
         }
 
-        let title = file_path
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string();
-
-        tracks.push(serde_json::json!({
-            "title": title,
-            "artist": "Unknown",
-            "file_path": file_path.to_string_lossy().to_string(),
-            "duration": "0:00",
-            "cover_url": ""
-        }));
+        tracks.push(local_track_json_cached(file_path));
     }
 
     tracks.sort_by(|a, b| {
@@ -447,6 +573,126 @@ pub fn clear_all_cache(state: tauri::State<'_, crate::AppState>) -> Result<(), S
         }
     }
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+pub struct CacheInfo {
+    total_bytes: u64,
+    temp_bytes: u64,
+    perm_bytes: u64,
+    files: usize,
+}
+
+#[derive(serde::Serialize)]
+pub struct CacheFileInfo {
+    name: String,
+    size: u64,
+    permanent: bool,
+}
+
+fn cache_media_dir(state: &tauri::State<'_, crate::AppState>) -> Result<String, String> {
+    let settings = state.settings.lock().map_err(|e| e.to_string())?;
+    Ok(settings.media_lib_dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn cache_info(state: tauri::State<'_, crate::AppState>) -> Result<CacheInfo, String> {
+    let media_dir = cache_media_dir(&state)?;
+    let cache_dir = get_cache_dir(&media_dir);
+
+    let mut info = CacheInfo {
+        total_bytes: 0,
+        temp_bytes: 0,
+        perm_bytes: 0,
+        files: 0,
+    };
+
+    if let Ok(entries) = fs::read_dir(cache_dir) {
+        for entry in entries.flatten() {
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if !metadata.is_file() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if !is_audio_file(&name) {
+                continue;
+            }
+
+            info.files += 1;
+            info.total_bytes += metadata.len();
+            if name.starts_with("perm_") {
+                info.perm_bytes += metadata.len();
+            } else {
+                info.temp_bytes += metadata.len();
+            }
+        }
+    }
+
+    Ok(info)
+}
+
+#[tauri::command]
+pub fn cache_files(state: tauri::State<'_, crate::AppState>) -> Result<Vec<CacheFileInfo>, String> {
+    let media_dir = cache_media_dir(&state)?;
+    let cache_dir = get_cache_dir(&media_dir);
+
+    let mut files = Vec::new();
+    if let Ok(entries) = fs::read_dir(cache_dir) {
+        for entry in entries.flatten() {
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if !metadata.is_file() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if !is_audio_file(&name) {
+                continue;
+            }
+
+            files.push(CacheFileInfo {
+                permanent: name.starts_with("perm_"),
+                name,
+                size: metadata.len(),
+            });
+        }
+    }
+
+    files.sort_by(|a, b| {
+        (!a.permanent, &a.name).cmp(&(!b.permanent, &b.name))
+    });
+
+    Ok(files)
+}
+
+#[tauri::command]
+pub fn delete_cache_file(
+    name: String,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<(), String> {
+    let media_dir = cache_media_dir(&state)?;
+    let cache_dir = get_cache_dir(&media_dir);
+
+    let safe_name = Path::new(&name)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("Некорректное имя файла кэша")?;
+    if safe_name != name {
+        return Err("Некорректное имя файла кэша".to_string());
+    }
+
+    let path = cache_dir.join(safe_name);
+    if !path.is_file() {
+        return Err("Файл кэша не найден".to_string());
+    }
+
+    fs::remove_file(path).map_err(|e| format!("Не удалось удалить файл: {}", e))
 }
 
 #[cfg(test)]
