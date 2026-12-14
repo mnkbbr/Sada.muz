@@ -9,29 +9,29 @@ use base64::Engine;
 
 const PREFIX: &str = "dpapi:";
 
-pub fn protect(value: &str) -> String {
+pub fn protect(value: &str) -> Result<String, String> {
     if value.is_empty() || value.starts_with(PREFIX) {
-        return value.to_string();
+        return Ok(value.to_string());
     }
 
     match protect_bytes(value.as_bytes()) {
-        Some(bytes) => format!("{}{}", PREFIX, BASE64.encode(bytes)),
-        None => value.to_string(),
+        Some(bytes) => Ok(format!("{}{}", PREFIX, BASE64.encode(bytes))),
+        None => Err("Windows DPAPI не смог зашифровать токен".to_string()),
     }
 }
 
-pub fn unprotect(value: &str) -> String {
+pub fn unprotect(value: &str) -> Result<String, String> {
     let Some(encoded) = value.strip_prefix(PREFIX) else {
-        return value.to_string();
+        return Ok(value.to_string());
     };
 
-    let Ok(bytes) = BASE64.decode(encoded) else {
-        return String::new();
-    };
+    let bytes = BASE64
+        .decode(encoded)
+        .map_err(|e| format!("Повреждённый токен: {}", e))?;
 
     match unprotect_bytes(&bytes) {
-        Some(plain) => String::from_utf8_lossy(&plain).to_string(),
-        None => String::new(),
+        Some(plain) => String::from_utf8(plain).map_err(|e| format!("Токен не UTF-8: {}", e)),
+        None => Err("Windows DPAPI не смог расшифровать токен".to_string()),
     }
 }
 
@@ -154,15 +154,15 @@ mod tests {
 
     #[test]
     fn dpapi_roundtrip() {
-        let encrypted = protect("secret-token");
+        let encrypted = protect("secret-token").unwrap();
         assert!(encrypted.starts_with(PREFIX));
         assert_ne!(encrypted, "secret-token");
-        assert_eq!(unprotect(&encrypted), "secret-token");
+        assert_eq!(unprotect(&encrypted).unwrap(), "secret-token");
     }
 
     #[test]
     fn plain_values_survive() {
-        assert_eq!(unprotect("plain"), "plain");
-        assert_eq!(protect(""), "");
+        assert_eq!(unprotect("plain").unwrap(), "plain");
+        assert_eq!(protect("").unwrap(), "");
     }
 }

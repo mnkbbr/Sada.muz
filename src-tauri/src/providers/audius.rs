@@ -42,7 +42,7 @@ pub async fn search_tracks(query: &str, api_key: &str) -> Result<Vec<serde_json:
         ])
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "Audius: ошибка запроса".to_string())?;
     
     if !resp.status().is_success() {
         return Err(format!("Audius API error: {}", resp.status()));
@@ -74,7 +74,7 @@ pub async fn get_stream_url(track_id: &str, api_key: &str) -> Result<String, Str
         track_id, api_key
     );
 
-    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    let resp = client.get(&url).send().await.map_err(|_| "Audius: ошибка запроса".to_string())?;
     
     if !resp.status().is_success() {
         return Err(format!("Audius stream error: {}", resp.status()));

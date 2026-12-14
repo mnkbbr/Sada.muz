@@ -82,7 +82,7 @@ fn search_tracks_blocking(query: &str) -> Result<Vec<serde_json::Value>, String>
     Ok(results)
 }
 
-pub async fn get_playlist_tracks<F>(
+pub fn get_playlist_tracks_blocking<F>(
     url: &str,
     mut on_track: F,
 ) -> Result<Vec<serde_json::Value>, String>
@@ -90,7 +90,10 @@ where
     F: FnMut(usize, serde_json::Value),
 {
     let mut cmd = Command::new(ytdlp_path());
-    cmd.args(["--dump-json", "--ignore-errors", "--no-warnings", url])
+    if url.trim_start().starts_with('-') {
+        return Err("Некорректная ссылка на плейлист".to_string());
+    }
+    cmd.args(["--dump-json", "--ignore-errors", "--no-warnings", "--", url])
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     hide_console(&mut cmd);
@@ -179,6 +182,9 @@ pub async fn get_track_bytes(url: &str) -> Result<Vec<u8>, String> {
 }
 
 fn get_track_bytes_blocking(url: &str) -> Result<Vec<u8>, String> {
+    if url.trim_start().starts_with('-') {
+        return Err("Некорректная ссылка на трек".to_string());
+    }
     let temp_path = std::env::temp_dir().join(format!(
         "sadamuz_sc_{}_{}.mp3",
         std::process::id(),
@@ -210,6 +216,7 @@ fn get_track_bytes_blocking(url: &str) -> Result<Vec<u8>, String> {
         "10",
         "--retries",
         "10",
+        "--",
         url,
     ]);
     hide_console(&mut cmd);

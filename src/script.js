@@ -5,27 +5,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // === SVG-ИКОНКИ ===
     const SVG_MUSIC = `
-        <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
             <path d="M9 18V5l12-2v13"></path>
             <circle cx="6" cy="18" r="3"></circle>
             <circle cx="18" cy="16" r="3"></circle>
         </svg>`;
     const SVG_IMAGE = `
-        <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
             <rect x="3" y="3" width="18" height="18" rx="3"></rect>
             <circle cx="8.5" cy="8.5" r="1.5"></circle>
             <path d="m21 15-5-5L5 21"></path>
         </svg>`;
     const SVG_NEXT = `
-        <svg class="svg-icon" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
+        <svg class="svg-icon" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true" focusable="false">
             <path d="M6 5.5v13a1 1 0 0 0 1.55.83L17 13.2V18a1 1 0 0 0 2 0V6a1 1 0 0 0-2 0v4.8L7.55 4.67A1 1 0 0 0 6 5.5Z"></path>
         </svg>`;
     const SVG_SYNC = `
-        <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
             <path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"></path>
             <path d="M3 21v-5h5"></path>
             <path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"></path>
             <path d="M21 3v5h-5"></path>
+        </svg>`;
+    const SVG_CLOSE = `
+        <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+            <path d="M18 6 6 18M6 6l12 12"></path>
         </svg>`;
 
     // === ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ===
@@ -43,7 +47,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const raw = String(value ?? '');
         try {
             const url = new URL(raw);
-            if (url.protocol === 'http:' || url.protocol === 'https:') return url.href;
+            if (url.protocol === 'https:') return url.href;
             if (url.protocol === 'data:' && raw.startsWith('data:image/')) return raw;
             return '';
         } catch {
@@ -61,51 +65,151 @@ document.addEventListener('DOMContentLoaded', () => {
             : `${mins}:${String(secs).padStart(2, '0')}`;
     }
 
-    // === УНИВЕРСАЛЬНЫЕ МОДАЛКИ ===
-    function showAlert(text, title = "Сообщение") {
-        return new Promise((resolve) => {
-            const modal = document.getElementById('custom-alert-modal');
-            document.getElementById('custom-alert-title').innerText = title;
-            document.getElementById('custom-alert-text').innerText = text;
-            
-            modal.style.display = 'flex';
-            
-            const okBtn = document.getElementById('custom-alert-ok-btn');
-            okBtn.onclick = () => {
-                modal.style.display = 'none';
-                resolve();
-            };
+    function makeButtonAccessible(element, label, action) {
+        element.tabIndex = 0;
+        if (!element.querySelector('button')) {
+            element.setAttribute('role', 'button');
+        }
+        element.setAttribute('aria-label', label);
+        element.addEventListener('keydown', (event) => {
+            if (event.target !== element) return;
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                action();
+            }
         });
     }
 
-    function showPrompt(text, defaultText = "", title = "Ввод данных") {
+    // === УНИВЕРСАЛЬНЫЕ МОДАЛКИ ===
+    document.querySelectorAll('[id$="-modal"]').forEach(modal => {
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        const title = modal.querySelector('h3');
+        if (title) {
+            if (!title.id) title.id = `${modal.id}-title`;
+            modal.setAttribute('aria-labelledby', title.id);
+        }
+    });
+
+    function focusFirst(modal) {
+        if (!modal) return;
+        const target = modal.querySelector('input, button, select, textarea, [tabindex]:not([tabindex="-1"])');
+        target?.focus();
+    }
+
+    function visibleModal() {
+        return [...document.querySelectorAll('[id$="-modal"]')]
+            .find(modal => modal.style.display === 'flex');
+    }
+
+    document.addEventListener('keydown', (event) => {
+        const modal = visibleModal();
+        if (!modal) return;
+
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            if (modal.id === 'custom-alert-modal') {
+                document.getElementById('custom-alert-ok-btn')?.click();
+            } else if (modal.id === 'custom-prompt-modal') {
+                document.getElementById('custom-prompt-cancel-btn')?.click();
+            } else {
+                modal.style.display = 'none';
+            }
+            return;
+        }
+
+        if (event.key !== 'Tab') return;
+        const focusable = [...modal.querySelectorAll('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+            .filter(element => !element.disabled && element.offsetParent !== null);
+        if (focusable.length === 0) return;
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    });
+
+    const alertQueue = [];
+    let alertActive = false;
+
+    function showAlert(text, title = "Сообщение") {
         return new Promise((resolve) => {
-            const modal = document.getElementById('custom-prompt-modal');
-            document.getElementById('custom-prompt-title').innerText = title;
-            document.getElementById('custom-prompt-text').innerText = text;
-            const input = document.getElementById('custom-prompt-input');
-            input.value = defaultText;
-            
-            modal.style.display = 'flex';
-            input.focus();
-
-            const okBtn = document.getElementById('custom-prompt-ok-btn');
-            const cancelBtn = document.getElementById('custom-prompt-cancel-btn');
-
-            const newOkBtn = okBtn.cloneNode(true);
-            const newCancelBtn = cancelBtn.cloneNode(true);
-            okBtn.parentNode.replaceChild(newOkBtn, okBtn);
-            cancelBtn.parentNode.replaceChild(newCancelBtn, cancelBtn);
-
-            newOkBtn.onclick = () => {
-                modal.style.display = 'none';
-                resolve(input.value);
-            };
-            newCancelBtn.onclick = () => {
-                modal.style.display = 'none';
-                resolve(null);
-            };
+            alertQueue.push({ text, title, resolve });
+            if (!alertActive) processAlertQueue();
         });
+    }
+
+    function processAlertQueue() {
+        const modal = document.getElementById('custom-alert-modal');
+        const next = alertQueue.shift();
+        if (!next) {
+            alertActive = false;
+            if (modal) modal.style.display = 'none';
+            return;
+        }
+
+        alertActive = true;
+        document.getElementById('custom-alert-title').innerText = next.title;
+        document.getElementById('custom-alert-text').innerText = next.text;
+        modal.style.display = 'flex';
+        focusFirst(modal);
+
+        const okBtn = document.getElementById('custom-alert-ok-btn');
+        okBtn.onclick = () => {
+            modal.style.display = 'none';
+            alertActive = false;
+            next.resolve();
+            processAlertQueue();
+        };
+    }
+
+    const promptQueue = [];
+    let promptActive = false;
+
+    function showPrompt(text, defaultValue = "", title = "Ввод данных") {
+        return new Promise((resolve) => {
+            promptQueue.push({ text, defaultValue, title, resolve });
+            if (!promptActive) processPromptQueue();
+        });
+    }
+
+    function processPromptQueue() {
+        const modal = document.getElementById('custom-prompt-modal');
+        const next = promptQueue.shift();
+        if (!next) {
+            promptActive = false;
+            if (modal) modal.style.display = 'none';
+            return;
+        }
+
+        promptActive = true;
+        const input = document.getElementById('custom-prompt-input');
+        document.getElementById('custom-prompt-title').innerText = next.title;
+        document.getElementById('custom-prompt-text').innerText = next.text;
+        input.value = next.defaultValue || '';
+        modal.style.display = 'flex';
+        input.focus();
+
+        const okBtn = document.getElementById('custom-prompt-ok-btn');
+        const cancelBtn = document.getElementById('custom-prompt-cancel-btn');
+
+        okBtn.onclick = () => {
+            modal.style.display = 'none';
+            promptActive = false;
+            next.resolve(input.value);
+            processPromptQueue();
+        };
+        cancelBtn.onclick = () => {
+            modal.style.display = 'none';
+            promptActive = false;
+            next.resolve(null);
+            processPromptQueue();
+        };
     }
 
     function showVpnAlert() {
@@ -115,6 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!modal) return;
         
         modal.style.display = 'flex';
+        focusFirst(modal);
         
         document.getElementById('vpn-ok-btn').onclick = () => {
             const dontShow = document.getElementById('vpn-dont-show').checked;
@@ -132,6 +237,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!modal) return;
         
         modal.style.display = 'flex';
+        focusFirst(modal);
         
         document.getElementById('thanks-ok-btn').onclick = () => {
             modal.style.display = 'none';
@@ -165,6 +271,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const normalizationToggle = document.getElementById('normalization');
             if (normalizationToggle) normalizationToggle.checked = currentSettings.normalization ?? false;
+
+            const discordToggle = document.getElementById('discord-presence');
+            if (discordToggle) discordToggle.checked = currentSettings.discord_presence ?? true;
+
+            const savedVolume = Number(currentSettings.volume);
+            if (Number.isFinite(savedVolume)) {
+                currentVolume = Math.max(0, Math.min(1, savedVolume));
+                lastVolume = currentVolume > 0 ? currentVolume : 0.7;
+                applyVolume();
+            }
+            isShuffle = !!currentSettings.shuffle;
+            isRepeat = !!currentSettings.repeat;
+            document.getElementById('shuffle-btn')?.classList.toggle('active', isShuffle);
+            document.getElementById('repeat-btn')?.classList.toggle('active', isRepeat);
+            document.getElementById('shuffle-btn')?.setAttribute('aria-pressed', String(isShuffle));
+            document.getElementById('repeat-btn')?.setAttribute('aria-pressed', String(isRepeat));
+
             updateEqAvailability();
 
             const bands = Array.isArray(currentSettings.eq_bands)
@@ -218,10 +341,24 @@ document.addEventListener('DOMContentLoaded', () => {
                     return Number(input?.value || 0);
                 }),
                 normalization: normalizationEnabled,
+                discord_presence: document.getElementById('discord-presence')?.checked ?? true,
+                volume: currentVolume,
+                shuffle: isShuffle,
+                repeat: isRepeat,
                 media_lib_dir: mediaLibDir,
             };
             
             await invoke('save_settings', { newSettings: settings });
+            currentSettings = { ...settings };
+            if (!settings.discord_presence) {
+                invoke('update_discord', {
+                    title: '',
+                    artist: '',
+                    playing: false,
+                    position: 0,
+                    duration: 0
+                }).catch(() => {});
+            }
             await showAlert("Настройки сохранены!", "Успех");
         } catch (e) {
             console.error("Ошибка сохранения настроек:", e);
@@ -272,9 +409,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const remove = document.createElement('button');
                 remove.className = 'cache-remove';
-                remove.textContent = '×';
+                remove.innerHTML = SVG_CLOSE;
                 remove.title = 'Удалить файл';
                 remove.addEventListener('click', async () => {
+                    const confirm = await showPrompt(
+                        `Удалить файл кэша "${file.name}"? Напишите "ДА" для подтверждения:`,
+                        "",
+                        "Удаление кэша"
+                    );
+                    if (!confirm || confirm.toUpperCase() !== "ДА") return;
                     try {
                         await invoke('delete_cache_file', { name: file.name });
                         await refreshCache();
@@ -331,7 +474,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('normalization')?.addEventListener('change', () => {
         updateEqAvailability();
-        applyEqLive();
+        applyEqLive(true);
     });
 
     document.querySelectorAll('.eq-band-input').forEach(input => {
@@ -339,7 +482,7 @@ document.addEventListener('DOMContentLoaded', () => {
         input.addEventListener('change', () => applyEqLive());
     });
 
-    document.getElementById('eq-enabled')?.addEventListener('change', () => applyEqLive());
+    document.getElementById('eq-enabled')?.addEventListener('change', () => applyEqLive(true));
 
     document.querySelectorAll('.eq-preset').forEach(button => {
         button.addEventListener('click', () => {
@@ -358,13 +501,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let eqLiveTimer = null;
 
-    function applyEqLive() {
+    function applyEqLive(force = false) {
         if (!invoke) return;
 
         clearTimeout(eqLiveTimer);
         eqLiveTimer = setTimeout(() => {
             const normalization = document.getElementById('normalization')?.checked ?? false;
             const eqEnabled = !normalization && (document.getElementById('eq-enabled')?.checked ?? false);
+            if (!eqEnabled && !normalization && !force) return;
             const eqBands = [0, 1, 2, 3, 4].map(band => {
                 const input = document.querySelector(`.eq-band-input[data-band="${band}"]`);
                 return Number(input?.value || 0);
@@ -385,16 +529,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const tabs = document.querySelectorAll('.tab-content');
 
     navItems.forEach(item => {
-        item.addEventListener('click', () => {
-            navItems.forEach(nav => nav.classList.remove('active'));
+        const activate = () => {
+            navItems.forEach(nav => {
+                nav.classList.remove('active');
+                nav.setAttribute('aria-selected', 'false');
+            });
             tabs.forEach(tab => tab.classList.remove('active'));
 
             item.classList.add('active');
+            item.setAttribute('aria-selected', 'true');
             const targetId = item.getAttribute('data-target');
             document.getElementById(targetId).classList.add('active');
 
             if (targetId === 'library-tab') {
                 loadLocalTracks();
+            }
+        };
+
+        item.addEventListener('click', activate);
+        item.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                activate();
             }
         });
     });
@@ -410,7 +566,33 @@ document.addEventListener('DOMContentLoaded', () => {
     const playerTrackArtist = document.querySelector('.track-details p');
     const playerCover = document.querySelector('.track-cover-placeholder');
 
+    document.getElementById('prev-btn')?.setAttribute('aria-label', 'Предыдущий трек');
+    document.getElementById('next-btn')?.setAttribute('aria-label', 'Следующий трек');
+    document.getElementById('main-play-btn')?.setAttribute('aria-label', 'Воспроизвести или поставить на паузу');
+    document.getElementById('view-toggle-btn')?.setAttribute('aria-label', 'Переключить вид плейлиста');
+    document.querySelectorAll('button svg').forEach(icon => {
+        icon.setAttribute('aria-hidden', 'true');
+        icon.setAttribute('focusable', 'false');
+    });
+    document.querySelectorAll('.switch input').forEach(input => {
+        const label = input.closest('.setting-row')?.querySelector('h4')?.innerText;
+        if (label) input.setAttribute('aria-label', label);
+    });
+    document.querySelectorAll('.eq-band-input').forEach(input => {
+        const band = input.closest('.eq-band');
+        const label = band?.querySelector('.eq-name')?.innerText;
+        const freq = band?.querySelector('.eq-freq')?.innerText;
+        input.setAttribute('aria-label', `Эквалайзер ${label || ''} ${freq || ''}`.trim());
+    });
+    document.querySelectorAll('input[placeholder], select').forEach(input => {
+        if (!input.getAttribute('aria-label')) {
+            input.setAttribute('aria-label', input.getAttribute('placeholder') || input.id || 'Поле');
+        }
+    });
+
     let isPlaying = false;
+    let isLoading = false;
+    let pauseAfterLoad = false;
     let currentTrack = null;
     let currentTrackSource = ""; 
     let currentTrackDuration = 0; 
@@ -418,15 +600,18 @@ document.addEventListener('DOMContentLoaded', () => {
     let currentPlaylist = []; 
     let currentTrackIndex = -1; 
     let currentQueueIsPlaylist = false;
+    let currentPlaylistRef = null;
     let isShuffle = false;
     let isRepeat = false;
     let isPlaylistGridView = false; 
-    let playRequestId = 0;
+    let playRequestId = Date.now();
     let playbackEnded = false;
     let searchTracks = [];
     let searchRequestSeq = 0;
 
     function updatePlayButton() {
+        mainPlayBtn.setAttribute('aria-pressed', String(isPlaying));
+        mainPlayBtn.setAttribute('aria-label', isPlaying ? 'Пауза' : 'Воспроизвести');
         if (isPlaying) {
             playIcon.style.display = 'none';
             pauseIcon.style.display = 'block';
@@ -438,8 +623,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function updateSmtc(playing = isPlaying) {
-        if (!invoke || !currentTrack) return;
+    function setMediaActive(active) {
+        if (invoke) invoke('set_media_active', { active }).catch(() => {});
+    }
+
+    function updateSmtc(playing = isPlaying) {        if (!invoke || !currentTrack) return;
 
         invoke('update_smtc', {
             title: currentTrack.title || '',
@@ -452,6 +640,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function updateDiscord(playing = isPlaying) {
         if (!invoke || !currentTrack) return;
+        if (currentSettings?.discord_presence === false) return;
 
         invoke('update_discord', {
             title: currentTrack.title || '',
@@ -462,8 +651,53 @@ document.addEventListener('DOMContentLoaded', () => {
         }).catch(() => {});
     }
 
+    function stopAtQueueEnd() {
+        isPlaying = false;
+        playbackEnded = true;
+        updatePlayButton();
+        if (invoke) invoke('pause_audio').catch(() => {});
+        updateSmtc(false);
+        updateDiscord(false);
+        const vinyl = document.querySelector('.vinyl-record');
+        if (vinyl) vinyl.classList.add('paused');
+        document.querySelectorAll('.playing-indicator.active').forEach(indicator => {
+            indicator.classList.remove('active');
+            indicator.classList.add('paused');
+        });
+        document.querySelectorAll('.queue-item.active, .track-item.active').forEach(element => {
+            element.classList.remove('active');
+        });
+    }
+
+    function finishPlayLoad(requestId) {
+        if (requestId !== playRequestId) return;
+        isLoading = false;
+
+        if (pauseAfterLoad) {
+            pauseAfterLoad = false;
+            isPlaying = false;
+            updatePlayButton();
+            if (invoke) invoke('pause_audio').catch(() => {});
+            updateSmtc(false);
+            updateDiscord(false);
+        }
+    }
+
     function togglePlayback() {
         if (!currentTrackSource) return;
+
+        if (isLoading) {
+            pauseAfterLoad = isPlaying;
+            isPlaying = !isPlaying;
+            updatePlayButton();
+            updateSmtc(isPlaying);
+            updateDiscord(isPlaying);
+            if (invoke) {
+                invoke(isPlaying ? 'resume_audio' : 'pause_audio')
+                    .catch(err => console.error("Ошибка переключения во время загрузки:", err));
+            }
+            return;
+        }
 
         if (playbackEnded && currentPlaylist.length > 0) {
             playTrackByIndex(currentTrackIndex >= 0 ? currentTrackIndex : 0, currentQueueIsPlaylist);
@@ -491,6 +725,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 vinyl.classList.add('paused');
             }
         }
+
+        document.querySelectorAll('.playing-indicator.active').forEach(indicator => {
+            indicator.classList.toggle('paused', !isPlaying);
+        });
     }
 
     mainPlayBtn.addEventListener('click', togglePlayback);
@@ -514,6 +752,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!invoke) return;
         if (normalized.length < 2) {
             searchRequestSeq++;
+            window.renderSearchResults([]);
             renderSearchErrors([]);
             return;
         }
@@ -688,13 +927,16 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!list) return;
 
         list.querySelectorAll('.track-item').forEach(item => {
-            item.addEventListener('click', () => {
+            const action = () => {
                 const index = parseInt(item.getAttribute('data-index'), 10);
                 if (!Number.isInteger(index) || !searchTracks[index]) return;
                 currentPlaylist = [...searchTracks];
                 currentQueueIsPlaylist = false;
+                currentPlaylistRef = null;
                 playTrackByIndex(index, false);
-            });
+            };
+            item.addEventListener('click', action);
+            makeButtonAccessible(item, `Воспроизвести ${item.querySelector('h4')?.innerText || 'трек'}`, action);
         });
     }
 
@@ -704,6 +946,9 @@ document.addEventListener('DOMContentLoaded', () => {
     async function loadLocalTracks() {
         if (!invoke) return;
         try {
+            if (!Array.isArray(playlists) || playlists.length === 0) {
+                await initPlaylists();
+            }
             const localTracks = await invoke('get_local_tracks');
             window.renderLibrary(localTracks);
         } catch (e) {
@@ -712,17 +957,24 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     window.renderLibrary = function(localTracks) {
-        if (!Array.isArray(playlists) || playlists.length === 0) return;
+        if (!Array.isArray(playlists)) return;
 
         let downloadedPlaylist = playlists.find(pl => pl.name === 'Скачанное');
         if (!downloadedPlaylist) {
-            downloadedPlaylist = { name: 'Скачанное', tracks: [], cover: null };
+            downloadedPlaylist = { name: 'Скачанное', tracks: [], cover: null, local_hidden: [] };
             playlists.unshift(downloadedPlaylist);
+        }
+
+        if (!Array.isArray(downloadedPlaylist.local_hidden)) {
+            downloadedPlaylist.local_hidden = [];
         }
 
         // Локальные треки пересобираем из медиатеки, добавленные вручную — сохраняем.
         const manualTracks = downloadedPlaylist.tracks.filter(t => t.source !== 'local');
-        const localEntries = localTracks.map(track => ({
+        const hiddenLocal = new Set(downloadedPlaylist.local_hidden || []);
+        const localEntries = localTracks
+            .filter(track => !hiddenLocal.has(track.file_path))
+            .map(track => ({
             title: track.title,
             artist: track.album ? `${track.artist} — ${track.album}` : track.artist,
             album: track.album || '',
@@ -749,12 +1001,33 @@ document.addEventListener('DOMContentLoaded', () => {
     let positionInterval = null;
     let pendingSeek = null;
 
+    if (progressBar) {
+        progressBar.tabIndex = 0;
+        progressBar.setAttribute('role', 'slider');
+        progressBar.setAttribute('aria-label', 'Позиция трека');
+        progressBar.setAttribute('aria-valuemin', '0');
+        progressBar.addEventListener('keydown', async (event) => {
+            if (!invoke || currentTrackDuration <= 0) return;
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            const delta = event.key === 'ArrowRight' ? 5 : -5;
+            const newPos = Math.max(0, Math.min(currentTrackDuration, currentPosition + delta));
+            currentPosition = newPos;
+            pendingSeek = { pos: newPos, until: Date.now() + 900 };
+            progressFill.style.width = `${(newPos / currentTrackDuration) * 100}%`;
+            currentTimeEl.innerText = formatTime(newPos);
+            await invoke('seek_audio', { position: newPos });
+            updateSmtc(isPlaying);
+            updateDiscord(isPlaying);
+        });
+    }
+
     function startPositionTracking() {
         if (positionInterval) clearInterval(positionInterval);
         positionInterval = setInterval(async () => {
             if (!invoke) return;
             try {
-                let pos = await invoke('get_current_position');
+                let pos = isLoading ? 0 : await invoke('get_current_position');
 
                 if (pendingSeek) {
                     if (Date.now() < pendingSeek.until) {
@@ -768,6 +1041,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const total = currentTrackDuration;
 
                 currentTimeEl.innerText = formatTime(pos);
+                progressBar?.setAttribute('aria-valuenow', String(Math.round(pos)));
+                progressBar?.setAttribute('aria-valuemax', String(Math.round(total)));
 
                 if (total > 0) {
                     const percent = (pos / total) * 100;
@@ -788,17 +1063,20 @@ document.addEventListener('DOMContentLoaded', () => {
             const x = e.clientX - rect.left;
             const percent = x / rect.width;
             const total = currentTrackDuration;
+            if (!Number.isFinite(total) || total <= 0) return;
             const newPos = percent * total;
             currentPosition = newPos;
             pendingSeek = { pos: newPos, until: Date.now() + 900 };
 
             progressFill.classList.add('seeking');
             progressFill.style.width = `${Math.min(percent * 100, 100)}%`;
+            progressBar.setAttribute('aria-valuenow', String(Math.round(newPos)));
             currentTimeEl.innerText = formatTime(newPos);
             setTimeout(() => progressFill.classList.remove('seeking'), 350);
 
             await invoke('seek_audio', { position: newPos });
             updateSmtc(isPlaying);
+            updateDiscord(isPlaying);
         });
     }
 
@@ -826,8 +1104,7 @@ document.addEventListener('DOMContentLoaded', () => {
             newIndex = currentTrackIndex + 1;
             if (newIndex >= currentPlaylist.length) {
                 if (!isRepeat) {
-                    isPlaying = false;
-                    updatePlayButton();
+                    stopAtQueueEnd();
                     return;
                 }
                 newIndex = 0;
@@ -857,6 +1134,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         text.textContent = 'Загрузка...';
         modal.style.display = 'flex';
+        focusFirst(modal);
 
         try {
             const lyrics = await invoke('get_lyrics', {
@@ -902,9 +1180,10 @@ document.addEventListener('DOMContentLoaded', () => {
             })
             .catch(() => {});
 
-        visualizerFetchTimer = setTimeout(scheduleVisualizerFetch, 33);
+        if (visualizerActive) {
+            visualizerFetchTimer = setTimeout(scheduleVisualizerFetch, 33);
+        }
     }
-
     function renderVisualizerFrame() {
         if (!visualizerActive) return;
 
@@ -964,9 +1243,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (visualizerActive) {
             visualizerLevels = [];
             visualizerTargets = [];
+            document.querySelector('.main-content')?.classList.add('visualizer-open');
             scheduleVisualizerFetch();
             visualizerRaf = requestAnimationFrame(renderVisualizerFrame);
         } else {
+            document.querySelector('.main-content')?.classList.remove('visualizer-open');
             if (visualizerFetchTimer) {
                 clearTimeout(visualizerFetchTimer);
                 visualizerFetchTimer = null;
@@ -975,27 +1256,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 cancelAnimationFrame(visualizerRaf);
                 visualizerRaf = null;
             }
+            visualizerLevels = [];
+            visualizerTargets = [];
         }
     });
 
     if (window.__TAURI__?.event) {
         window.__TAURI__.event.listen('track-ended', () => {
+            if (isLoading) return;
             if (isRepeat) {
                 playTrackByIndex(currentTrackIndex, currentQueueIsPlaylist);
                 return;
             }
-            if (currentTrackIndex + 1 >= currentPlaylist.length) {
-                playbackEnded = true;
-                isPlaying = false;
-                updatePlayButton();
-                updateSmtc(false);
-                updateDiscord(false);
-                return;
-            }
-            playTrackByIndex(currentTrackIndex + 1, currentQueueIsPlaylist);
+            playNext();
         });
 
         window.__TAURI__.event.listen('playback-error', (event) => {
+            if (isLoading) return;
             playbackEnded = true;
             isPlaying = false;
             updatePlayButton();
@@ -1006,6 +1283,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         window.__TAURI__.event.listen('audio-init-error', (event) => {
             showAlert("Аудиоустройство недоступно: " + event.payload, "Нет звука");
+        });
+
+        window.__TAURI__.event.listen('seek-error', () => {
+            showAlert("Не удалось перемотать этот трек.", "Перемотка");
         });
 
         window.__TAURI__.event.listen('media-key', (event) => {
@@ -1025,6 +1306,7 @@ document.addEventListener('DOMContentLoaded', () => {
         currentTrack = track;
         currentTrackIndex = index;
         currentTrackSource = track.stream_url;
+        setMediaActive(true);
         playbackEnded = false;
 
         playerTrackTitle.innerText = track.title;
@@ -1068,7 +1350,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             currentTrackDuration = 0;
         }
-        totalTimeEl.innerText = formatTime(currentTrackDuration);
+        totalTimeEl.innerText = currentTrackDuration > 0 ? formatTime(currentTrackDuration) : '—:—';
         currentTimeEl.innerText = '0:00';
         progressFill.style.width = '0%';
 
@@ -1078,9 +1360,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (queueRoot) {
             queueRoot.querySelectorAll('.track-item').forEach(el => el.classList.remove('active'));
-            queueRoot.querySelectorAll('.playing-indicator').forEach(ind => ind.classList.remove('active'));
+            queueRoot.querySelectorAll('.playing-indicator').forEach(ind => ind.classList.remove('active', 'paused'));
 
-            const activeEl = queueRoot.querySelector(`.track-item[data-index="${index}"]`);
+            const activeEl = [...queueRoot.querySelectorAll('.track-item')].find(el =>
+                el.dataset.id === track.stream_url &&
+                (el.dataset.source || '') === (track.source || '')
+            );
             if (activeEl) {
                 activeEl.classList.add('active');
                 activeEl.querySelector('.playing-indicator')?.classList.add('active');
@@ -1105,23 +1390,31 @@ document.addEventListener('DOMContentLoaded', () => {
             const trackId = track.stream_url;
             const title = track.title;
             const requestId = ++playRequestId;
+            isLoading = true;
+            pauseAfterLoad = false;
+
             const fail = (err) => {
-                if (requestId === playRequestId) {
-                    playbackEnded = true;
-                    isPlaying = false;
-                    updatePlayButton();
-                }
+                if (requestId !== playRequestId) return;
+                isLoading = false;
+                stopAtQueueEnd();
                 showAlert(err, "Ошибка");
             };
 
             if (source === 'yandex') {
-                invoke('play_yandex_track', { trackId, title, isPermanent, requestId }).catch(fail);
+                invoke('play_yandex_track', { trackId, title, isPermanent, requestId })
+                    .then(() => finishPlayLoad(requestId))
+                    .catch(fail);
             } else if (source === 'audius') {
-                invoke('play_audius_track', { trackId, title, isPermanent, requestId }).catch(fail);
+                invoke('play_audius_track', { trackId, title, isPermanent, requestId })
+                    .then(() => finishPlayLoad(requestId))
+                    .catch(fail);
             } else if (source === 'soundcloud') {
-                invoke('play_soundcloud_track', { trackId, title, isPermanent, requestId }).catch(fail);
+                invoke('play_soundcloud_track', { trackId, title, isPermanent, requestId })
+                    .then(() => finishPlayLoad(requestId))
+                    .catch(fail);
             } else if (source === 'local') {
-                invoke('play_local_file', { path: trackId }).then(async () => {
+                invoke('play_local_file', { path: trackId, requestId }).then(async () => {
+                    finishPlayLoad(requestId);
                     if (requestId !== playRequestId) return;
                     try {
                         const duration = await invoke('get_local_duration', { path: trackId });
@@ -1135,7 +1428,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }).catch(fail);
             } else if (source === 'youtube') {
-                invoke('play_youtube_track', { trackId, title, isPermanent, requestId }).catch(fail);
+                invoke('play_youtube_track', { trackId, title, isPermanent, requestId })
+                    .then(() => finishPlayLoad(requestId))
+                    .catch(fail);
+            } else {
+                isLoading = false;
+                fail("Неизвестный источник трека");
             }
         }
     }
@@ -1147,7 +1445,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const queueList = document.getElementById('queue-list');
     const queueBtn = document.getElementById('queue-btn');
     const queueCloseBtn = document.getElementById('queue-close-btn');
+    if (queueCloseBtn) queueCloseBtn.innerHTML = SVG_CLOSE;
     const queueClearBtn = document.getElementById('queue-clear-btn');
+    if (queuePanel) {
+        queuePanel.inert = true;
+        queuePanel.setAttribute('aria-hidden', 'true');
+    }
     let queuePointer = null;
     let playlistPointer = null;
     let playlistDragMoved = false;
@@ -1158,11 +1461,14 @@ document.addEventListener('DOMContentLoaded', () => {
             ? force
             : !queuePanel.classList.contains('open');
         queuePanel.classList.toggle('open', open);
+        queuePanel.inert = !open;
+        queuePanel.setAttribute('aria-hidden', String(!open));
         queueBtn?.classList.toggle('active', open);
     }
 
     function renderQueue() {
         if (!queueList) return;
+        const scrollTop = queueList.scrollTop;
         queueList.innerHTML = '';
 
         if (currentPlaylist.length === 0) {
@@ -1201,7 +1507,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const remove = document.createElement('button');
             remove.className = 'queue-remove';
-            remove.textContent = '×';
+            remove.innerHTML = SVG_CLOSE;
             remove.title = 'Убрать из очереди';
             remove.addEventListener('click', (event) => {
                 event.stopPropagation();
@@ -1209,6 +1515,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             row.append(coverEl, info, remove);
+            makeButtonAccessible(row, `Воспроизвести ${track.title || 'трек'}`, () => playTrackByIndex(index, true));
 
             row.addEventListener('pointerdown', (event) => {
                 if (event.button !== 0 || event.target.closest('button')) return;
@@ -1270,6 +1577,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
             queueList.appendChild(row);
         });
+
+        queueList.scrollTop = scrollTop;
     }
 
     function moveQueueItem(from, to) {
@@ -1322,13 +1631,42 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (invoke) {
             invoke('pause_audio').catch(() => {});
+            invoke('update_smtc', {
+                title: '',
+                artist: '',
+                playing: false,
+                position: 0,
+                duration: 0
+            }).catch(() => {});
+            invoke('update_discord', {
+                title: '',
+                artist: '',
+                playing: false,
+                position: 0,
+                duration: 0
+            }).catch(() => {});
         }
         currentPlaylist = [];
         currentTrackIndex = -1;
+        currentTrack = null;
         currentTrackSource = '';
+        setMediaActive(false);
+        currentTrackDuration = 0;
+        currentPosition = 0;
+        pendingSeek = null;
         isPlaying = false;
+        isLoading = false;
         playbackEnded = true;
         updatePlayButton();
+        playerTrackTitle.innerText = 'Название трека';
+        playerTrackArtist.innerText = 'Исполнитель';
+        playerCover.replaceChildren();
+        playerCover.innerHTML = SVG_MUSIC;
+        currentTimeEl.innerText = '0:00';
+        totalTimeEl.innerText = '0:00';
+        progressFill.style.width = '0%';
+        const vinylHistory = document.getElementById('vinyl-history');
+        if (vinylHistory) vinylHistory.style.display = 'none';
         renderQueue();
         updateSmtc(false);
         updateDiscord(false);
@@ -1343,11 +1681,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // ==========================================
     const shuffleBtn = document.getElementById('shuffle-btn');
     const repeatBtn = document.getElementById('repeat-btn');
+    shuffleBtn?.setAttribute('aria-pressed', String(isShuffle));
+    repeatBtn?.setAttribute('aria-pressed', String(isRepeat));
 
     if (shuffleBtn) {
         shuffleBtn.addEventListener('click', () => {
             isShuffle = !isShuffle;
             shuffleBtn.classList.toggle('active', isShuffle);
+            shuffleBtn.setAttribute('aria-pressed', String(isShuffle));
         });
     }
 
@@ -1355,6 +1696,7 @@ document.addEventListener('DOMContentLoaded', () => {
         repeatBtn.addEventListener('click', () => {
             isRepeat = !isRepeat;
             repeatBtn.classList.toggle('active', isRepeat);
+            repeatBtn.setAttribute('aria-pressed', String(isRepeat));
         });
     }
 
@@ -1369,6 +1711,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function applyVolume() {
         if (volumeFill) volumeFill.style.width = `${currentVolume * 100}%`;
+        volumeBar?.setAttribute('aria-valuenow', String(Math.round(currentVolume * 100)));
         if (muteBtn) muteBtn.classList.toggle('active', currentVolume === 0);
         if (invoke) {
             invoke('set_volume', { volume: currentVolume })
@@ -1379,6 +1722,19 @@ document.addEventListener('DOMContentLoaded', () => {
     applyVolume();
 
     if (volumeBar) {
+        volumeBar.tabIndex = 0;
+        volumeBar.setAttribute('role', 'slider');
+        volumeBar.setAttribute('aria-label', 'Громкость');
+        volumeBar.setAttribute('aria-valuemin', '0');
+        volumeBar.setAttribute('aria-valuemax', '100');
+        volumeBar.setAttribute('aria-valuenow', String(Math.round(currentVolume * 100)));
+        volumeBar.addEventListener('keydown', (event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            currentVolume = Math.max(0, Math.min(1, currentVolume + (event.key === 'ArrowRight' ? 0.05 : -0.05)));
+            if (currentVolume > 0) lastVolume = currentVolume;
+            applyVolume();
+        });
         volumeBar.addEventListener('click', (e) => {
             const rect = volumeBar.getBoundingClientRect();
             const x = e.clientX - rect.left;
@@ -1511,6 +1867,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     openPlaylistView(playlist);
                 }
             });
+            makeButtonAccessible(card, `Открыть плейлист ${playlist.name}`, () => openPlaylistView(playlist));
 
             card.addEventListener('dragover', (event) => {
                 if (event.dataTransfer?.types.includes('application/json')) {
@@ -1548,6 +1905,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const editBtn = card.querySelector('.edit-playlist-btn');
             editBtn.addEventListener('click', async (e) => {
                 e.stopPropagation();
+                if (playlist.name === 'Скачанное') {
+                    await showAlert("Плейлист «Скачанное» создаётся автоматически и не переименовывается.", "Плейлист");
+                    return;
+                }
                 const newName = await showPrompt("Новое название плейлиста:", playlist.name, "Переименовать");
                 if (newName && newName.trim()) {
                     playlist.name = newName.trim();
@@ -1575,6 +1936,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const deleteBtn = card.querySelector('.delete-playlist-btn');
             deleteBtn.addEventListener('click', async (e) => {
                 e.stopPropagation();
+                if (playlist.name === 'Скачанное') {
+                    await showAlert("Плейлист «Скачанное» удалить нельзя.", "Плейлист");
+                    return;
+                }
                 const confirm = await showPrompt(`Вы уверены, что хотите удалить плейлист "${playlist.name}"? Напишите "ДА" для подтверждения:`, "", "Удаление");
                 if (confirm && confirm.toUpperCase() === "ДА") {
                     const otherTracks = new Set();
@@ -1660,7 +2025,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const newKeys = new Set(tracks.map(key));
 
             const added = tracks.filter(track => !oldByKey.has(key(track))).length;
-            const removed = playlist.tracks.filter(track => !newKeys.has(key(track)) && track.source === playlist.source).length;
+            const removedTracks = playlist.tracks.filter(track => !newKeys.has(key(track)) && track.source === playlist.source);
+            const removed = removedTracks.length;
 
             // Ручные треки других источников (локальные и т.п.) сохраняем.
             const manual = playlist.tracks.filter(track => track.source !== playlist.source && !newKeys.has(key(track)));
@@ -1676,6 +2042,30 @@ document.addEventListener('DOMContentLoaded', () => {
 
             playlist.tracks = merged;
             await savePlaylistsToDisk();
+
+            if (currentPlaylistRef === playlist) {
+                currentPlaylist = [...playlist.tracks];
+                currentTrackIndex = currentTrack
+                    ? currentPlaylist.findIndex(item => item.stream_url === currentTrack.stream_url && item.source === currentTrack.source)
+                    : -1;
+                renderQueue();
+            }
+
+            const otherTracks = new Set();
+            playlists.forEach(pl => {
+                if (pl !== playlist) {
+                    pl.tracks.forEach(t => {
+                        if (t.stream_url) otherTracks.add(t.stream_url);
+                    });
+                }
+            });
+            for (const track of removedTracks) {
+                if (track.source && track.source !== 'local' && track.stream_url && !otherTracks.has(track.stream_url)) {
+                    invoke('revert_cache_to_temp', { trackId: track.stream_url, source: track.source })
+                        .catch(() => {});
+                }
+            }
+
             renderPlaylists();
             await showAlert(
                 `Синхронизировано: +${added}, −${removed}, всего ${merged.length}.`,
@@ -1734,8 +2124,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (e) {
             console.error("Ошибка загрузки плейлистов:", e);
-            playlists = [{ name: "Скачанное", tracks: [], cover: null }];
+            playlists = [{ name: "Скачанное", tracks: [], cover: null, local_hidden: [] }];
             await savePlaylistsToDisk();
+            await showAlert(
+                "Не удалось прочитать плейлисты. Создан пустой список; повреждённый файл сохранён рядом как playlists.corrupt-*.json.",
+                "Плейлисты"
+            );
         }
         renderPlaylists();
     }
@@ -1778,10 +2172,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (trackSearch) trackSearch.value = '';
 
         if (playlist.tracks.length === 0) {
-            currentPlaylist = [];
-            currentTrackIndex = -1;
-            currentQueueIsPlaylist = true;
-            renderQueue();
             detailTracks.innerHTML = '<p style="color: var(--text-muted); text-align: center; margin-top: 2rem;">Плейлист пуст. Добавьте треки из поиска.</p>';
             return;
         }
@@ -1800,23 +2190,25 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                     <div class="track-item-duration">${escapeHtml(track.duration || '')}</div>
                     <button class="queue-next-btn" data-index="${index}" title="Играть следующим">${SVG_NEXT}</button>
-                    <button class="delete-track-btn" data-index="${index}" style="background: transparent; border: none; color: #ff4d4d; font-size: 1.2rem; cursor: pointer; margin-left: auto; padding: 10px;">✖</button>
+                    <button class="delete-track-btn" data-index="${index}" style="background: transparent; border: none; color: #ff4d4d; font-size: 1rem; cursor: pointer; margin-left: auto; padding: 10px;">${SVG_CLOSE}</button>
                 </div>
             `;
             detailTracks.insertAdjacentHTML('beforeend', trackHTML);
         });
 
-        currentPlaylist = [...playlist.tracks];
-        currentTrackIndex = -1;
-        currentQueueIsPlaylist = true;
-        renderQueue();
-
         detailTracks.querySelectorAll('.track-item').forEach((item, index) => {
+            const action = () => {
+                if (playlistDragMoved) return;
+                currentPlaylist = [...playlist.tracks];
+                currentQueueIsPlaylist = true;
+                currentPlaylistRef = playlist;
+                playTrackByIndex(index, true);
+            };
             item.addEventListener('click', async (e) => {
                 if (e.target.classList.contains('delete-track-btn')) return;
-                if (playlistDragMoved) return;
-                playTrackByIndex(index, true);
+                action();
             });
+            makeButtonAccessible(item, `Воспроизвести ${playlist.tracks[index]?.title || 'трек'}`, action);
 
             item.addEventListener('pointerdown', (event) => {
                 if (event.button !== 0 || event.target.closest('button')) return;
@@ -1870,6 +2262,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     const [moved] = playlist.tracks.splice(state.index, 1);
                     playlist.tracks.splice(targetIndex, 0, moved);
                     savePlaylistsToDisk().then(() => openPlaylistView(playlist));
+                    if (currentPlaylistRef === playlist) {
+                        currentPlaylist = [...playlist.tracks];
+                        currentTrackIndex = currentTrack
+                            ? currentPlaylist.findIndex(item => item.stream_url === currentTrack.stream_url && item.source === currentTrack.source)
+                            : -1;
+                        renderQueue();
+                    }
                 }
 
                 setTimeout(() => {
@@ -1879,6 +2278,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             item.addEventListener('pointercancel', () => {
                 playlistPointer = null;
+                playlistDragMoved = false;
                 item.classList.remove('dragging');
                 detailTracks.querySelectorAll('.track-item').forEach(row => {
                     row.classList.remove('drag-over');
@@ -1913,6 +2313,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
 
                     playlist.tracks.splice(index, 1);
+                    if (track.source === 'local') {
+                        playlist.local_hidden = Array.isArray(playlist.local_hidden)
+                            ? playlist.local_hidden
+                            : [];
+                        if (!playlist.local_hidden.includes(track.stream_url)) {
+                            playlist.local_hidden.push(track.stream_url);
+                        }
+                    }
                     await savePlaylistsToDisk();
 
                     if (track.source && track.source !== 'local' && track.stream_url && !otherTracks.has(track.stream_url)) {
@@ -1924,6 +2332,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
 
                     openPlaylistView(playlist); 
+                    if (currentPlaylistRef === playlist) {
+                        currentPlaylist = [...playlist.tracks];
+                        currentTrackIndex = currentTrack
+                            ? currentPlaylist.findIndex(item => item.stream_url === currentTrack.stream_url && item.source === currentTrack.source)
+                            : -1;
+                        renderQueue();
+                    }
                 }
             });
         });
@@ -1945,7 +2360,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const modalPlaylistList = document.getElementById('modal-playlist-list');
     const closeModalBtn = document.getElementById('close-modal-btn');
 
-    function openPlaylistModal(track) {
+    function openPlaylistModal(model) {
         if (!playlistModal || !modalPlaylistList) return;
         
         modalPlaylistList.innerHTML = '';
@@ -1956,22 +2371,32 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.innerText = `${pl.name} (${getTrackCountText(pl.tracks.length)})`;
             
             btn.addEventListener('click', async () => {
-                pl.tracks.push(track);
-                if (track.source && track.source !== 'local' && track.stream_url) {
-                    invoke('make_cache_permanent', { trackId: track.stream_url, source: track.source })
+                const duplicate = pl.tracks.some(track =>
+                    (track.source || '') === (model.source || '') &&
+                    track.stream_url === model.stream_url
+                );
+                if (duplicate) {
+                    await showAlert("Этот трек уже есть в плейлисте.", "Плейлист");
+                    return;
+                }
+
+                pl.tracks.push(model);
+                if (model.source && model.source !== 'local' && model.stream_url) {
+                    invoke('make_cache_permanent', { trackId: model.stream_url, source: model.source })
                         .catch(err => console.warn("Не удалось сделать кэш постоянным:", err));
                 }
                 renderPlaylists();
                 await savePlaylistsToDisk();
-                
-                await showAlert(`Трек "${track.title}" добавлен в "${pl.name}"`, "Успех");
-                
+
+                await showAlert(`Трек "${model.title}" добавлен в "${pl.name}"`, "Успех");
+
                 if (playlistModal) playlistModal.style.display = 'none';
             });
             modalPlaylistList.appendChild(btn);
         });
         
         playlistModal.style.display = 'flex';
+        focusFirst(playlistModal);
     }
 
     if (closeModalBtn) {
@@ -2036,7 +2461,7 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 await invoke('set_media_lib', { path: newPath });
                 document.getElementById('media-lib-path').value = newPath;
-                await loadSettings();
+                if (currentSettings) currentSettings.media_lib_dir = newPath;
                 await showAlert("Главная директория обновлена!", "Успех");
             } catch (e) {
                 await showAlert("Ошибка: " + e, "Ошибка");
@@ -2054,7 +2479,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             await invoke('set_media_lib', { path: newPath });
-            await loadSettings();
+            if (currentSettings) currentSettings.media_lib_dir = newPath;
         } catch (err) {
             await showAlert("Ошибка сохранения пути: " + err, "Ошибка");
         }
@@ -2068,7 +2493,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const closeImportModalBtn = document.getElementById('close-import-modal-btn');
 
     openImportModalBtn?.addEventListener('click', () => {
-        if (importModal) importModal.style.display = 'flex';
+        if (importModal) {
+            importModal.style.display = 'flex';
+            focusFirst(importModal);
+        }
     });
 
     closeImportModalBtn?.addEventListener('click', () => {
@@ -2139,13 +2567,15 @@ document.addEventListener('DOMContentLoaded', () => {
             importLog.innerText = `Обработан трек ${count}: ${trackTitle}`;
             
             let currentWidth = parseInt(importProgressBar.style.width) || 0;
-            importProgressBar.style.width = `${Math.min(currentWidth + 3, 95)}%`; 
+            importProgressBar.style.width = `${Math.min(currentWidth + 3, 95)}%`;
+            importProgressBar.setAttribute('aria-valuenow', String(Math.min(currentWidth + 3, 95)));
         });
 
         try {
             const tracks = await invoke('import_soundcloud_playlist', { url: url });
             
             importProgressBar.style.width = '100%';
+            importProgressBar.setAttribute('aria-valuenow', '100');
             importStatusText.innerText = `Успешно импортировано ${tracks.length} треков!`;
             importLog.innerText = "Готово.";
 
@@ -2183,12 +2613,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         importStatusText.innerText = "Идет импорт с Яндекс.Музыки...";
         importProgressBar.style.width = '15%';
+        importProgressBar.setAttribute('aria-valuenow', '15');
         importLog.innerText = "Запрашиваю плейлист...";
 
         try {
             const tracks = await invoke('import_yandex_playlist', { url: url });
 
             importProgressBar.style.width = '100%';
+            importProgressBar.setAttribute('aria-valuenow', '100');
             importStatusText.innerText = `Успешно импортировано ${tracks.length} треков!`;
             importLog.innerText = "Готово.";
 

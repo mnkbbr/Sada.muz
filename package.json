@@ -1,11 +1,12 @@
 {
   "name": "sadamuz",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
+    "prebuild": "node scripts/check-build.mjs",
     "build": "tauri build",
     "test": "node tests/frontend-smoke.mjs",
     "clean": "cargo clean --manifest-path src-tauri/Cargo.toml"

@@ -2,8 +2,10 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::tag::Accessor;
+use rodio::Decoder;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::io::BufReader;
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 use std::{
@@ -11,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use walkdir::WalkDir;
-use crate::settings::{load_settings_from_file, save_settings_to_file};
+use crate::settings::save_settings_to_file;
 use crate::AppState;
 
 #[tauri::command]
@@ -23,9 +25,8 @@ pub fn set_media_lib(path: PathBuf, state: tauri::State<'_, AppState>) -> Result
     Ok(())
 }
 
-fn self_move_check(path: &PathBuf) -> bool {
-    let ml = load_settings_from_file().media_lib_dir;
-    match (fs::canonicalize(path), fs::canonicalize(&ml)) {
+fn self_move_check(path: &PathBuf, media_lib: &Path) -> bool {
+    match (fs::canonicalize(path), fs::canonicalize(media_lib)) {
         (Ok(p), Ok(l)) => p.starts_with(l),
         _ => false,
     }
@@ -67,40 +68,39 @@ fn valid_extension(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn valid_file_check(path: &PathBuf) -> Result<(), String> {
+fn valid_file_check(path: &PathBuf, media_lib: &Path) -> Result<(), String> {
     if !path.is_file() {
         return Err("Выбран не файл".to_string());
     }
     if !valid_extension(&path) {
         return Err("Файл не подходящего расширения".to_string());
     }
-    if self_move_check(&path) { return Err("Файл уже в медиа библиотеке".to_string()) };
+    if self_move_check(&path, media_lib) { return Err("Файл уже в медиа библиотеке".to_string()) };
     Ok(())
 }
 
-pub fn file_copy_ml(path: PathBuf) -> Result<(), String> {
-    valid_file_check(&path)?;
+pub fn file_copy_ml(path: PathBuf, media_lib: &Path) -> Result<(), String> {
+    valid_file_check(&path, media_lib)?;
 
-    let ml = load_settings_from_file().media_lib_dir;
-    fs::create_dir_all(&ml).map_err(|er| format!("Не удалось создать media lib: {}", er))?;
+    fs::create_dir_all(media_lib).map_err(|er| format!("Не удалось создать media lib: {}", er))?;
 
-    let mut new_file = ml.join(&path.file_name().unwrap());
+    let mut new_file = media_lib.join(&path.file_name().unwrap());
 
     if new_file.exists() {
-        new_file = create_unique_file(&path, &ml)?;
+        new_file = create_unique_file(&path, &media_lib.to_path_buf())?;
     };
 
     fs::copy(path, new_file).map_err(|er| format!("Не получилось скопировать файл: {}", er))?;
     Ok(())
 }
 
-fn copy_dir_blocking(path: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
+fn copy_dir_blocking(path: PathBuf, media_lib: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
     let mut unsuitable_file: Vec<(PathBuf, String)> = Vec::new();
     
     for result in WalkDir::new(path) {
         let entry = result.map_err(|er| format!("Не получилось открыть директорию: {}", er))?;
         if entry.path().is_file() {
-            if let Err(msg) = file_copy_ml(entry.path().to_path_buf()) {
+            if let Err(msg) = file_copy_ml(entry.path().to_path_buf(), &media_lib) {
                 unsuitable_file.push((entry.path().to_path_buf(), msg));
             }
         }
@@ -110,8 +110,12 @@ fn copy_dir_blocking(path: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
 }
 
 #[tauri::command]
-pub async fn copy_dir_to_ml(path: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
-    tokio::task::spawn_blocking(move || copy_dir_blocking(path))
+pub async fn copy_dir_to_ml(path: PathBuf, state: tauri::State<'_, AppState>) -> Result<Vec<(PathBuf, String)>, String> {
+    let media_lib = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.media_lib_dir.clone()
+    };
+    tokio::task::spawn_blocking(move || copy_dir_blocking(path, media_lib))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -234,6 +238,9 @@ fn local_track_json_cached(file_path: &Path) -> serde_json::Value {
     let json = local_track_json(file_path);
 
     if let Ok(mut cache) = cache.lock() {
+        if cache.len() >= 2048 {
+            cache.clear();
+        }
         cache.insert(
             file_path.to_path_buf(),
             CachedTrack {
@@ -317,7 +324,14 @@ fn cache_hash(source: &str, track_id: &str) -> String {
 
 fn cache_file_name(prefix: &str, source: &str, track_id: &str) -> String {
     let hash = cache_hash(source, track_id);
-    format!("{}_{}_{}.mp3", prefix, source, &hash[..32])
+    let safe_source: String = source
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .take(32)
+        .collect();
+    let safe_source = if safe_source.is_empty() { "source" } else { &safe_source };
+    let extension = if track_id.ends_with("#flac") { "flac" } else { "mp3" };
+    format!("{}_{}_{}.{}", prefix, safe_source, &hash[..32], extension)
 }
 
 fn cache_file_path(media_lib_dir: &str, prefix: &str, source: &str, track_id: &str) -> PathBuf {
@@ -325,7 +339,16 @@ fn cache_file_path(media_lib_dir: &str, prefix: &str, source: &str, track_id: &s
 }
 
 fn is_valid_cache_file(path: &Path) -> bool {
-    path.metadata().map(|meta| meta.len() > 0).unwrap_or(false)
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    if metadata.len() == 0 {
+        return false;
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    Decoder::new(BufReader::new(file)).is_ok()
 }
 
 pub fn find_cached_track(media_lib_dir: &str, source: &str, track_id: &str, is_permanent: bool) -> Option<PathBuf> {
@@ -350,7 +373,11 @@ pub fn find_cached_track(media_lib_dir: &str, source: &str, track_id: &str, is_p
     None
 }
 
-pub fn save_bytes_to_cache(bytes: Vec<u8>, track_id: &str, source: &str, media_lib_dir: &str, is_permanent: bool) -> Result<String, String> {
+pub fn save_bytes_to_cache(bytes: &[u8], track_id: &str, source: &str, media_lib_dir: &str, is_permanent: bool) -> Result<String, String> {
+    if bytes.is_empty() {
+        return Err("Провайдер вернул пустой ответ".to_string());
+    }
+
     let prefix = if is_permanent { "perm" } else { "temp" };
     let final_path = cache_file_path(media_lib_dir, prefix, source, track_id);
 
@@ -358,8 +385,20 @@ pub fn save_bytes_to_cache(bytes: Vec<u8>, track_id: &str, source: &str, media_l
         return Ok(final_path.to_string_lossy().to_string());
     }
 
-    let temp_path = final_path.with_extension("part");
-    fs::write(&temp_path, &bytes).map_err(|e| format!("Ошибка записи файла: {}", e))?;
+    let temp_path = final_path.with_extension(format!(
+        "part-{}",
+        crate::providers::unique_suffix()
+    ));
+    fs::write(&temp_path, bytes).map_err(|e| format!("Ошибка записи файла: {}", e))?;
+
+    let valid_audio = std::fs::File::open(&temp_path)
+        .ok()
+        .map(|file| Decoder::new(BufReader::new(file)).is_ok())
+        .unwrap_or(false);
+    if !valid_audio {
+        let _ = fs::remove_file(&temp_path);
+        return Err("Провайдер вернул не аудио".to_string());
+    }
 
     if final_path.exists() {
         let _ = fs::remove_file(&final_path);
@@ -433,6 +472,7 @@ fn demote_cache_one(media_lib_dir: &str, source: &str, track_id: &str) -> Result
         .map_err(|e| format!("Не удалось вернуть кэш во временные: {}", e))
 }
 
+#[allow(dead_code)]
 pub fn clear_temp_cache(media_lib_dir: &str) {
     let cache_dir = get_cache_dir(media_lib_dir);
     if let Ok(entries) = fs::read_dir(cache_dir) {
@@ -448,7 +488,10 @@ pub fn clear_temp_cache(media_lib_dir: &str) {
 }
 
 fn is_current_cache_name(name: &str) -> bool {
-    let Some(stem) = name.strip_suffix(".mp3") else {
+    let Some(stem) = name
+        .strip_suffix(".mp3")
+        .or_else(|| name.strip_suffix(".flac"))
+    else {
         return false;
     };
 
@@ -480,7 +523,7 @@ pub fn migrate_cache(media_lib_dir: &str) {
             continue;
         };
 
-        if name.ends_with(".part") {
+        if name.contains(".part") {
             let _ = fs::remove_file(entry.path());
             continue;
         }
@@ -503,7 +546,7 @@ pub fn enforce_cache_limit(media_lib_dir: &str) {
         return;
     };
 
-    let mut files: Vec<(PathBuf, u64, std::time::SystemTime, bool)> = Vec::new();
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
     let mut total = 0u64;
 
     for entry in entries.flatten() {
@@ -527,16 +570,18 @@ pub fn enforce_cache_limit(media_lib_dir: &str) {
             .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
         let is_temp = name.starts_with("temp_");
         total += metadata.len();
-        files.push((path, metadata.len(), modified, is_temp));
+        if is_temp {
+            files.push((path, metadata.len(), modified));
+        }
     }
 
     if total <= CACHE_LIMIT_BYTES {
         return;
     }
 
-    files.sort_by_key(|(_, _, modified, is_temp)| (!*is_temp, *modified));
+    files.sort_by_key(|(_, _, modified)| *modified);
 
-    for (path, size, _, _) in files {
+    for (path, size, _) in files {
         if total <= CACHE_LIMIT_BYTES {
             break;
         }
@@ -556,10 +601,15 @@ pub fn is_audio_file(filename: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn clear_all_cache(state: tauri::State<'_, crate::AppState>) -> Result<(), String> {
-    let settings = state.settings.lock().map_err(|e| e.to_string())?;
-    let media_dir = settings.media_lib_dir.to_string_lossy().to_string();
-    let cache_dir = get_cache_dir(&media_dir);
+pub async fn clear_all_cache(state: tauri::State<'_, crate::AppState>) -> Result<(), String> {
+    let media_dir = cache_media_dir(&state)?;
+    tokio::task::spawn_blocking(move || clear_all_cache_for_dir(&media_dir))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn clear_all_cache_for_dir(media_dir: &str) -> Result<(), String> {
+    let cache_dir = get_cache_dir(media_dir);
 
     if let Ok(entries) = std::fs::read_dir(cache_dir) {
         for entry in entries.flatten() {
@@ -596,9 +646,15 @@ fn cache_media_dir(state: &tauri::State<'_, crate::AppState>) -> Result<String, 
 }
 
 #[tauri::command]
-pub fn cache_info(state: tauri::State<'_, crate::AppState>) -> Result<CacheInfo, String> {
+pub async fn cache_info(state: tauri::State<'_, crate::AppState>) -> Result<CacheInfo, String> {
     let media_dir = cache_media_dir(&state)?;
-    let cache_dir = get_cache_dir(&media_dir);
+    tokio::task::spawn_blocking(move || cache_info_for_dir(&media_dir))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn cache_info_for_dir(media_dir: &str) -> Result<CacheInfo, String> {
+    let cache_dir = get_cache_dir(media_dir);
 
     let mut info = CacheInfo {
         total_bytes: 0,
@@ -636,9 +692,15 @@ pub fn cache_info(state: tauri::State<'_, crate::AppState>) -> Result<CacheInfo,
 }
 
 #[tauri::command]
-pub fn cache_files(state: tauri::State<'_, crate::AppState>) -> Result<Vec<CacheFileInfo>, String> {
+pub async fn cache_files(state: tauri::State<'_, crate::AppState>) -> Result<Vec<CacheFileInfo>, String> {
     let media_dir = cache_media_dir(&state)?;
-    let cache_dir = get_cache_dir(&media_dir);
+    tokio::task::spawn_blocking(move || cache_files_for_dir(&media_dir))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn cache_files_for_dir(media_dir: &str) -> Result<Vec<CacheFileInfo>, String> {
+    let cache_dir = get_cache_dir(media_dir);
 
     let mut files = Vec::new();
     if let Ok(entries) = fs::read_dir(cache_dir) {
@@ -672,14 +734,20 @@ pub fn cache_files(state: tauri::State<'_, crate::AppState>) -> Result<Vec<Cache
 }
 
 #[tauri::command]
-pub fn delete_cache_file(
+pub async fn delete_cache_file(
     name: String,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<(), String> {
     let media_dir = cache_media_dir(&state)?;
-    let cache_dir = get_cache_dir(&media_dir);
+    tokio::task::spawn_blocking(move || delete_cache_file_for_dir(&media_dir, &name))
+        .await
+        .map_err(|e| e.to_string())?
+}
 
-    let safe_name = Path::new(&name)
+fn delete_cache_file_for_dir(media_dir: &str, name: &str) -> Result<(), String> {
+    let cache_dir = get_cache_dir(media_dir);
+
+    let safe_name = Path::new(name)
         .file_name()
         .and_then(|value| value.to_str())
         .ok_or("Некорректное имя файла кэша")?;

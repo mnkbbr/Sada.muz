@@ -1,6 +1,6 @@
 [package]
 name = "sadamuz"
-version = "0.2.0"
+version = "0.2.1"
 description = "Sada.muz — музыкальный плеер для Windows"
 authors = ["sovan"]
 edition = "2021" # <-- Сменил с 2024 на стабильную 2021

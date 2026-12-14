@@ -6,8 +6,10 @@
 
 #[cfg(windows)]
 mod platform {
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::OnceLock;
 
+    use crossbeam_channel::{unbounded, Sender};
     use tauri::Emitter;
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -20,7 +22,12 @@ mod platform {
         WM_SYSKEYDOWN,
     };
 
-    static APP_HANDLE: OnceLock<Mutex<Option<tauri::AppHandle>>> = OnceLock::new();
+    static MEDIA_TX: OnceLock<Sender<&'static str>> = OnceLock::new();
+    static MEDIA_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+    pub fn set_active(active: bool) {
+        MEDIA_ACTIVE.store(active, Ordering::Relaxed);
+    }
 
     unsafe extern "system" fn keyboard_hook(
         code: i32,
@@ -28,6 +35,9 @@ mod platform {
         lparam: LPARAM,
     ) -> LRESULT {
         if code == HC_ACTION as i32 {
+            if !MEDIA_ACTIVE.load(Ordering::Relaxed) {
+                return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+            }
             let message = wparam as u32;
             if message == WM_KEYDOWN as u32 || message == WM_SYSKEYDOWN as u32 {
                 let keyboard = &*(lparam as *const KBDLLHOOKSTRUCT);
@@ -39,12 +49,8 @@ mod platform {
                 };
 
                 if let Some(action) = action {
-                    if let Some(handle) = APP_HANDLE
-                        .get()
-                        .and_then(|slot| slot.lock().ok())
-                        .and_then(|guard| guard.clone())
-                    {
-                        let _ = handle.emit("media-key", action);
+                    if let Some(tx) = MEDIA_TX.get() {
+                        let _ = tx.try_send(action);
                     }
                     return 1;
                 }
@@ -55,7 +61,14 @@ mod platform {
     }
 
     pub fn spawn(app_handle: tauri::AppHandle) {
-        let _ = APP_HANDLE.set(Mutex::new(Some(app_handle)));
+        let (tx, rx) = unbounded();
+        let _ = MEDIA_TX.set(tx);
+
+        std::thread::spawn(move || {
+            while let Ok(action) = rx.recv() {
+                let _ = app_handle.emit("media-key", action);
+            }
+        });
 
         std::thread::spawn(|| unsafe {
             let mut hook = SetWindowsHookExW(
@@ -95,8 +108,13 @@ mod platform {
 #[cfg(not(windows))]
 mod platform {
     pub fn spawn(_app_handle: tauri::AppHandle) {}
+    pub fn set_active(_active: bool) {}
 }
 
 pub fn spawn(app_handle: tauri::AppHandle) {
     platform::spawn(app_handle);
+}
+
+pub fn set_active(active: bool) {
+    platform::set_active(active);
 }

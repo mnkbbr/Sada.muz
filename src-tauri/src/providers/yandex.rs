@@ -213,6 +213,8 @@ pub async fn get_track_bytes(
             .send()
             .await
             .map_err(|e| format!("Ошибка скачивания: {}", e))?
+            .error_for_status()
+            .map_err(|e| format!("Ошибка скачивания: {}", e))?
             .bytes()
             .await
             .map_err(|e| format!("Ошибка чтения ответа: {}", e))?
@@ -226,14 +228,21 @@ pub async fn get_track_bytes(
         .await
         .map_err(|e| format!("Ошибка получения FLAC ссылки: {}", e))?;
 
-    let temp_path = std::env::temp_dir().join(format!("sadamuz_track_{}.flac", id));
+    let temp_path = std::env::temp_dir().join(format!(
+        "sadamuz_track_{}_{}.flac",
+        id,
+        super::unique_suffix()
+    ));
     let temp_path_str = temp_path.to_str().ok_or("Ошибка пути к временному файлу")?;
 
-    Downloader::new(client.transport(), info.links())
+    if let Err(error) = Downloader::new(client.transport(), info.links())
         .maybe_encraw_key(info.key.clone())
         .to_file(temp_path_str)
         .await
-        .map_err(|e| format!("Ошибка скачивания: {}", e))?;
+    {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("Ошибка скачивания: {}", error));
+    }
 
     let bytes = std::fs::read(&temp_path).map_err(|e| format!("Ошибка чтения файла: {}", e))?;
     let _ = std::fs::remove_file(&temp_path);

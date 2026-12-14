@@ -13,7 +13,8 @@ use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
 use rustfft::num_complex::Complex32;
 use rustfft::FftPlanner;
 use std::collections::VecDeque;
-use std::io::Cursor;
+use std::fs::File;
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -24,8 +25,37 @@ use tauri::{Emitter, Manager};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 
+#[derive(Clone)]
+enum StoredSource {
+    Bytes(Arc<[u8]>),
+    File(PathBuf),
+}
+
+enum InputSource {
+    Bytes(Cursor<Arc<[u8]>>),
+    File(BufReader<File>),
+}
+
+impl Read for InputSource {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Bytes(input) => input.read(buf),
+            Self::File(input) => input.read(buf),
+        }
+    }
+}
+
+impl Seek for InputSource {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        match self {
+            Self::Bytes(input) => input.seek(pos),
+            Self::File(input) => input.seek(pos),
+        }
+    }
+}
+
 enum AudioCommand {
-    Play(Vec<u8>),
+    Play(StoredSource),
     Pause,
     Resume,
     Seek(f64),
@@ -57,6 +87,8 @@ struct PlaylistData {
     source: Option<String>,
     #[serde(default)]
     source_url: Option<String>,
+    #[serde(default)]
+    local_hidden: Vec<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -78,10 +110,17 @@ fn provider_error(provider: &str, message: impl Into<String>) -> ProviderError {
     }
 }
 
-type BufferedDecoder = Decoder<Cursor<Arc<[u8]>>>;
+type BufferedDecoder = Decoder<InputSource>;
 
-fn create_decoder(bytes: Arc<[u8]>) -> Option<BufferedDecoder> {
-    Decoder::new(Cursor::new(bytes)).ok()
+fn create_decoder(source: StoredSource) -> Option<BufferedDecoder> {
+    let input = match source {
+        StoredSource::Bytes(bytes) => InputSource::Bytes(Cursor::new(bytes)),
+        StoredSource::File(path) => {
+            let file = File::open(path).ok()?;
+            InputSource::File(BufReader::new(file))
+        }
+    };
+    Decoder::new(input).ok()
 }
 
 fn append_with_fx(
@@ -127,25 +166,27 @@ fn spawn_audio_thread(
         let mut is_currently_playing = false;
         let mut is_paused = false;
         let mut fx = AudioFx::default();
-        let mut current_audio: Option<Arc<[u8]>> = None;
+        let mut current_source: Option<StoredSource> = None;
         let mut position_offset = Duration::ZERO;
 
         loop {
             if is_currently_playing && player.empty() {
                 is_currently_playing = false;
+                if let Ok(mut buffer) = spectrum.lock() {
+                    buffer.clear();
+                }
                 let _ = app_handle.emit("track-ended", ());
             }
 
             match rx.recv_timeout(std::time::Duration::from_millis(100)) {
-                Ok(AudioCommand::Play(bytes)) => {
+                Ok(AudioCommand::Play(source)) => {
                     player.stop();
 
-                    let shared: Arc<[u8]> = Arc::from(bytes);
-                    current_audio = Some(shared.clone());
+                    current_source = Some(source.clone());
                     position_offset = Duration::ZERO;
                     is_paused = false;
 
-                    match create_decoder(shared) {
+                    match create_decoder(source) {
                         Some(decoder) => {
                             if let Ok(mut buffer) = spectrum.lock() {
                                 buffer.clear();
@@ -163,6 +204,9 @@ fn spawn_audio_thread(
                 Ok(AudioCommand::Pause) => {
                     player.pause();
                     is_paused = true;
+                    if let Ok(mut buffer) = spectrum.lock() {
+                        buffer.clear();
+                    }
                 }
                 Ok(AudioCommand::Resume) => {
                     player.play();
@@ -170,13 +214,15 @@ fn spawn_audio_thread(
                 }
                 Ok(AudioCommand::Seek(secs)) => {
                     let target = Duration::from_secs_f64(secs.max(0.0));
+                    let mut seek_applied = false;
 
                     if player.try_seek(target).is_ok() {
                         position_offset = Duration::ZERO;
-                    } else if let Some(bytes) = current_audio.clone() {
+                        seek_applied = true;
+                    } else if let Some(source) = current_source.clone() {
                         // MP3/некоторые контейнеры у Symphonia умеют только seek вперёд.
                         // Пересобираем декодер с начала и перематываем вперёд до цели.
-                        if let Some(mut decoder) = create_decoder(bytes) {
+                        if let Some(mut decoder) = create_decoder(source) {
                             if target.is_zero() || decoder.try_seek(target).is_ok() {
                                 player.stop();
                                 append_with_fx(&player, decoder, &fx, spectrum.clone());
@@ -188,8 +234,13 @@ fn spawn_audio_thread(
                                     player.play();
                                 }
                                 is_currently_playing = true;
+                                seek_applied = true;
                             }
                         }
+                    }
+
+                    if !seek_applied {
+                        let _ = app_handle.emit("seek-error", secs);
                     }
                 }
                 Ok(AudioCommand::GetPosition(reply_tx)) => {
@@ -202,15 +253,15 @@ fn spawn_audio_thread(
                         continue;
                     }
 
-                    fx = new_fx;
+                    let mut applied = player.empty();
 
-                    if !player.empty() {
-                        if let Some(bytes) = current_audio.clone() {
+                    if !applied {
+                        if let Some(source) = current_source.clone() {
                             let target = position_offset + player.get_pos();
-                            if let Some(mut decoder) = create_decoder(bytes) {
+                            if let Some(mut decoder) = create_decoder(source) {
                                 if target.is_zero() || decoder.try_seek(target).is_ok() {
                                     player.stop();
-                                    append_with_fx(&player, decoder, &fx, spectrum.clone());
+                                    append_with_fx(&player, decoder, &new_fx, spectrum.clone());
                                     position_offset = target;
 
                                     if is_paused {
@@ -218,9 +269,14 @@ fn spawn_audio_thread(
                                     } else {
                                         player.play();
                                     }
+                                    applied = true;
                                 }
                             }
                         }
+                    }
+
+                    if applied {
+                        fx = new_fx;
                     }
                 }
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
@@ -271,7 +327,7 @@ async fn play_audius_track(track_id: String, title: String, is_permanent: bool, 
         if !is_latest_request(&state, request_id) {
             return Ok("Отменено".to_string());
         }
-        return play_local_file(path.to_string_lossy().to_string(), state).await;
+        return play_local_file(path.to_string_lossy().to_string(), Some(request_id), state).await;
     }
 
     let api_key = {
@@ -287,6 +343,7 @@ async fn play_audius_track(track_id: String, title: String, is_permanent: bool, 
     let bytes = client.get(&stream_url)
         .header("User-Agent", "Mozilla/5.0")
         .send().await.map_err(|e| e.to_string())?
+        .error_for_status().map_err(|e| e.to_string())?
         .bytes().await.map_err(|e| e.to_string())?
         .to_vec();
 
@@ -294,9 +351,14 @@ async fn play_audius_track(track_id: String, title: String, is_permanent: bool, 
         return Ok("Отменено".to_string());
     }
 
-    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &track_id, "audius", &media_dir, is_permanent);
-
-    state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
+    let cached_path = media_lib::save_bytes_to_cache(&bytes, &track_id, "audius", &media_dir, is_permanent).ok();
+    if !is_latest_request(&state, request_id) {
+        return Ok("Отменено".to_string());
+    }
+    let source = cached_path
+        .map(|path| StoredSource::File(PathBuf::from(path)))
+        .unwrap_or_else(|| StoredSource::Bytes(Arc::from(bytes)));
+    state.audio_tx.send(AudioCommand::Play(source)).map_err(|e| e.to_string())?;
     Ok("Играет Audius трек (скачан)".to_string())
 }
 
@@ -327,7 +389,7 @@ async fn play_yandex_track(track_id: String, title: String, is_permanent: bool, 
         if !is_latest_request(&state, request_id) {
             return Ok("Отменено".to_string());
         }
-        return play_local_file(path.to_string_lossy().to_string(), state).await;
+        return play_local_file(path.to_string_lossy().to_string(), Some(request_id), state).await;
     }
 
     let lossless = {
@@ -345,9 +407,14 @@ async fn play_yandex_track(track_id: String, title: String, is_permanent: bool, 
         return Ok("Отменено".to_string());
     }
 
-    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &cache_id, "yandex", &media_dir, is_permanent);
-    
-    state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
+    let cached_path = media_lib::save_bytes_to_cache(&bytes, &cache_id, "yandex", &media_dir, is_permanent).ok();
+    if !is_latest_request(&state, request_id) {
+        return Ok("Отменено".to_string());
+    }
+    let source = cached_path
+        .map(|path| StoredSource::File(PathBuf::from(path)))
+        .unwrap_or_else(|| StoredSource::Bytes(Arc::from(bytes)));
+    state.audio_tx.send(AudioCommand::Play(source)).map_err(|e| e.to_string())?;
     Ok("Играет Яндекс трек (скачан)".to_string())
 }
 
@@ -373,7 +440,7 @@ async fn play_soundcloud_track(track_id: String, title: String, is_permanent: bo
         if !is_latest_request(&state, request_id) {
             return Ok("Отменено".to_string());
         }
-        return play_local_file(path.to_string_lossy().to_string(), state).await;
+        return play_local_file(path.to_string_lossy().to_string(), Some(request_id), state).await;
     }
 
     let bytes = providers::soundcloud::get_track_bytes(&track_id).await?;
@@ -382,20 +449,29 @@ async fn play_soundcloud_track(track_id: String, title: String, is_permanent: bo
         return Ok("Отменено".to_string());
     }
 
-    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &track_id, "soundcloud", &media_dir, is_permanent);
-
-    state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
+    let cached_path = media_lib::save_bytes_to_cache(&bytes, &track_id, "soundcloud", &media_dir, is_permanent).ok();
+    if !is_latest_request(&state, request_id) {
+        return Ok("Отменено".to_string());
+    }
+    let source = cached_path
+        .map(|path| StoredSource::File(PathBuf::from(path)))
+        .unwrap_or_else(|| StoredSource::Bytes(Arc::from(bytes)));
+    state.audio_tx.send(AudioCommand::Play(source)).map_err(|e| e.to_string())?;
     Ok("Играет SoundCloud трек (скачан)".to_string())
 }
 
 #[tauri::command]
 async fn import_soundcloud_playlist(app_handle: tauri::AppHandle, url: String) -> Result<Vec<serde_json::Value>, String> {
-    providers::soundcloud::get_playlist_tracks(&url, |count, track| {
-        let _ = app_handle.emit("sc-import-progress", serde_json::json!({
-            "count": count,
-            "track": track
-        }));
-    }).await
+    tokio::task::spawn_blocking(move || {
+        providers::soundcloud::get_playlist_tracks_blocking(&url, |count, track| {
+            let _ = app_handle.emit("sc-import-progress", serde_json::json!({
+                "count": count,
+                "track": track
+            }));
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -429,7 +505,7 @@ async fn play_youtube_track(track_id: String, title: String, is_permanent: bool,
         if !is_latest_request(&state, request_id) {
             return Ok("Отменено".to_string());
         }
-        return play_local_file(path.to_string_lossy().to_string(), state).await;
+        return play_local_file(path.to_string_lossy().to_string(), Some(request_id), state).await;
     }
 
     let bytes = providers::youtube::get_track_bytes(&track_id).await?;
@@ -438,9 +514,14 @@ async fn play_youtube_track(track_id: String, title: String, is_permanent: bool,
         return Ok("Отменено".to_string());
     }
 
-    let _ = media_lib::save_bytes_to_cache(bytes.clone(), &track_id, "youtube", &media_dir, is_permanent);
-
-    state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
+    let cached_path = media_lib::save_bytes_to_cache(&bytes, &track_id, "youtube", &media_dir, is_permanent).ok();
+    if !is_latest_request(&state, request_id) {
+        return Ok("Отменено".to_string());
+    }
+    let source = cached_path
+        .map(|path| StoredSource::File(PathBuf::from(path)))
+        .unwrap_or_else(|| StoredSource::Bytes(Arc::from(bytes)));
+    state.audio_tx.send(AudioCommand::Play(source)).map_err(|e| e.to_string())?;
     Ok("Играет YouTube трек (скачан)".to_string())
 }
 
@@ -458,6 +539,10 @@ fn resume_audio(state: tauri::State<AppState>) -> Result<(), String> {
 
 #[tauri::command]
 fn seek_audio(position: f64, state: tauri::State<AppState>) -> Result<(), String> {
+    if !position.is_finite() || position < 0.0 {
+        return Err("Некорректная позиция".to_string());
+    }
+    let position = position.min(60.0 * 60.0 * 24.0 * 365.0);
     state.audio_tx.send(AudioCommand::Seek(position)).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -466,14 +551,18 @@ fn seek_audio(position: f64, state: tauri::State<AppState>) -> Result<(), String
 fn get_current_position(state: tauri::State<AppState>) -> Result<f64, String> {
     let (tx, rx) = crossbeam_channel::bounded(1);
     state.audio_tx.send(AudioCommand::GetPosition(tx)).map_err(|e| e.to_string())?;
-    match rx.recv_timeout(std::time::Duration::from_millis(10)) {
+    match rx.recv_timeout(std::time::Duration::from_millis(50)) {
         Ok(pos) => Ok(pos),
-        Err(_) => Ok(0.0),
+        Err(_) => Err("Аудиопоток занят".to_string()),
     }
 }
 
 #[tauri::command]
 fn set_volume(volume: f32, state: tauri::State<AppState>) -> Result<(), String> {
+    if !volume.is_finite() {
+        return Err("Некорректная громкость".to_string());
+    }
+    let volume = volume.clamp(0.0, 1.0);
     state.audio_tx.send(AudioCommand::SetVolume(volume)).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -486,6 +575,21 @@ fn load_settings(state: tauri::State<'_, AppState>) -> Result<Settings, String> 
 
 #[tauri::command]
 fn save_settings(new_settings: Settings, state: tauri::State<'_, AppState>) -> Result<(), String> {
+    if new_settings.eq_bands.iter().any(|band| !band.is_finite()) {
+        return Err("Некорректные значения эквалайзера".to_string());
+    }
+
+    let new_client = if new_settings.token_yandex.trim().is_empty() {
+        None
+    } else {
+        Some(
+            Client::builder()
+                .token(new_settings.token_yandex.clone())
+                .build()
+                .map_err(|err| format!("Не удалось создать клиент Яндекса: {}", err))?,
+        )
+    };
+
     save_settings_to_file(&new_settings)?;
 
     {
@@ -493,38 +597,58 @@ fn save_settings(new_settings: Settings, state: tauri::State<'_, AppState>) -> R
         *settings_guard = new_settings.clone();
     }
 
+    let mut client_guard = state.ym_client.lock().map_err(|e| e.to_string())?;
+    *client_guard = new_client;
+    drop(client_guard);
+
     let _ = state
         .audio_tx
         .send(AudioCommand::SetFx(AudioFx::from(&new_settings)));
 
-    let mut client_guard = state.ym_client.lock().map_err(|e| e.to_string())?;
-    if new_settings.token_yandex.trim().is_empty() {
-        *client_guard = None;
-    } else {
-        match Client::builder().token(new_settings.token_yandex.clone()).build() {
-            Ok(client) => *client_guard = Some(client),
-            Err(err) => {
-                *client_guard = None;
-                return Err(format!("Не удалось создать клиент Яндекса: {}", err));
-            }
-        }
-    }
     Ok(())
 }
 
-#[tauri::command]
-async fn play_local_file(path: String, state: tauri::State<'_, AppState>) -> Result<String, String> {
-    let bytes = tokio::task::spawn_blocking(move || std::fs::read(&path))
-        .await
-        .map_err(|e| format!("Ошибка чтения файла: {}", e))?
-        .map_err(|e| format!("Ошибка чтения файла: {}", e))?;
+fn is_allowed_media_path(path: &str, state: &AppState) -> bool {
+    let media_dir = match state.settings.lock() {
+        Ok(settings) => settings.media_lib_dir.clone(),
+        Err(_) => return false,
+    };
+    let Ok(base) = std::fs::canonicalize(media_dir) else {
+        return false;
+    };
+    let Ok(candidate) = std::fs::canonicalize(path) else {
+        return false;
+    };
+    candidate.starts_with(&base)
+}
 
-    state.audio_tx.send(AudioCommand::Play(bytes)).map_err(|e| e.to_string())?;
+#[tauri::command]
+async fn play_local_file(
+    path: String,
+    request_id: Option<u64>,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    if !is_allowed_media_path(&path, &state) {
+        return Err("Файл находится вне медиатеки".to_string());
+    }
+
+    let source_path = std::path::PathBuf::from(&path);
+
+    if let Some(request_id) = request_id {
+        if !is_latest_request(&state, request_id) {
+            return Ok("Отменено".to_string());
+        }
+    }
+
+    state.audio_tx.send(AudioCommand::Play(StoredSource::File(source_path))).map_err(|e| e.to_string())?;
     Ok("Играет локальный файл".to_string())
 }
 
 #[tauri::command]
-async fn get_local_duration(path: String) -> Result<f64, String> {
+async fn get_local_duration(path: String, state: tauri::State<'_, AppState>) -> Result<f64, String> {
+    if !is_allowed_media_path(&path, &state) {
+        return Err("Файл находится вне медиатеки".to_string());
+    }
     tokio::task::spawn_blocking(move || {
         let file = std::fs::File::open(&path)
             .map_err(|e| format!("Ошибка открытия файла: {}", e))?;
@@ -552,6 +676,12 @@ fn update_smtc(
 }
 
 #[tauri::command]
+fn set_media_active(active: bool) -> Result<(), String> {
+    media_keys::set_active(active);
+    Ok(())
+}
+
+#[tauri::command]
 fn set_audio_fx(
     eq_enabled: bool,
     eq_bands: Vec<f32>,
@@ -564,6 +694,9 @@ fn set_audio_fx(
 
     let mut bands = [0.0f32; 5];
     for (index, value) in eq_bands.iter().enumerate() {
+        if !value.is_finite() {
+            return Err("Некорректное значение эквалайзера".to_string());
+        }
         bands[index] = value.clamp(-12.0, 12.0);
     }
 
@@ -577,12 +710,19 @@ fn set_audio_fx(
 }
 
 #[tauri::command]
-fn get_spectrum(state: tauri::State<'_, AppState>) -> Result<Vec<f32>, String> {
+async fn get_spectrum(state: tauri::State<'_, AppState>) -> Result<Vec<f32>, String> {
+    let spectrum = state.spectrum.clone();
+    tokio::task::spawn_blocking(move || compute_spectrum(&spectrum))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn compute_spectrum(spectrum: &Arc<Mutex<VecDeque<f32>>>) -> Result<Vec<f32>, String> {
     const FFT_SIZE: usize = 2048;
     const BANDS: usize = 32;
 
     let samples: Vec<f32> = {
-        let buffer = state.spectrum.lock().map_err(|e| e.to_string())?;
+        let buffer = spectrum.lock().map_err(|e| e.to_string())?;
         buffer.iter().copied().collect()
     };
 
@@ -660,6 +800,9 @@ async fn get_lyrics(
     }
 
     if let Some(path) = path {
+        if !is_allowed_media_path(&path, &state) {
+            return Err("Текст вне медиатеки недоступен".to_string());
+        }
         let lrc_path = std::path::Path::new(&path).with_extension("lrc");
         if lrc_path.is_file() {
             return std::fs::read_to_string(lrc_path)
@@ -790,7 +933,13 @@ fn playlists_path() -> PathBuf {
 }
 
 #[tauri::command]
-fn save_playlists(playlists: Vec<PlaylistData>) -> Result<(), String> {
+async fn save_playlists(playlists: Vec<PlaylistData>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || save_playlists_blocking(playlists))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn save_playlists_blocking(playlists: Vec<PlaylistData>) -> Result<(), String> {
     let path = playlists_path();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)
@@ -799,16 +948,35 @@ fn save_playlists(playlists: Vec<PlaylistData>) -> Result<(), String> {
 
     let json = serde_json::to_string_pretty(&playlists).map_err(|e| e.to_string())?;
     let temp_path = path.with_extension("json.tmp");
+    let backup_path = path.with_extension("json.bak");
     std::fs::write(&temp_path, json).map_err(|e| e.to_string())?;
+
+    if path.exists() {
+        let _ = std::fs::copy(&path, &backup_path);
+    }
 
     if path.exists() {
         let _ = std::fs::remove_file(&path);
     }
-    std::fs::rename(&temp_path, &path).map_err(|e| e.to_string())
+
+    if let Err(error) = std::fs::rename(&temp_path, &path) {
+        if backup_path.exists() {
+            let _ = std::fs::copy(&backup_path, &path);
+        }
+        return Err(error.to_string());
+    }
+
+    Ok(())
 }
 
 #[tauri::command]
-fn load_playlists() -> Result<Vec<PlaylistData>, String> {
+async fn load_playlists() -> Result<Vec<PlaylistData>, String> {
+    tokio::task::spawn_blocking(load_playlists_blocking)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn load_playlists_blocking() -> Result<Vec<PlaylistData>, String> {
     let path = playlists_path();
 
     if !path.exists() {
@@ -849,7 +1017,6 @@ pub fn run() {
 
     let media_dir = settings.media_lib_dir.to_string_lossy().to_string();
     if !media_dir.is_empty() && media_dir != "." {
-        media_lib::clear_temp_cache(&media_dir);
         media_lib::migrate_cache(&media_dir);
         media_lib::enforce_cache_limit(&media_dir);
     }
@@ -866,6 +1033,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
             }
@@ -909,6 +1077,7 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.unminimize();
                             let _ = window.show();
                             let _ = window.set_focus();
                         }
@@ -937,7 +1106,7 @@ pub fn run() {
             media_lib::get_local_tracks,
             play_local_file, get_local_duration, search_all,
             get_lyrics, update_smtc,
-            update_discord, get_spectrum, set_audio_fx,
+            update_discord, get_spectrum, set_audio_fx, set_media_active,
             make_cache_permanent, revert_cache_to_temp,
             play_youtube_track, search_youtube,
             import_soundcloud_playlist,

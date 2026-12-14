@@ -28,6 +28,7 @@
   "allow-update-discord",
   "allow-get-spectrum",
   "allow-set-audio-fx",
+  "allow-set-media-active",
   "allow-search-all",
   "allow-search-youtube",
   "allow-play-youtube-track",

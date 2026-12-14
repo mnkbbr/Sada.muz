@@ -1,4 +1,4 @@
-# Sada.muz 0.2.0
+# Sada.muz 0.2.1
 
 Музыкальный плеер для Windows: поиск и воспроизведение треков из **Яндекс.Музыки, SoundCloud, YouTube и Audius**, локальная медиатека, плейлисты, эквалайзер и системный оверлей Windows.
 
@@ -39,7 +39,7 @@ Tauri 2 · Rust · vanilla JS/HTML/CSS.
 
 Скачайте со страницы релизов:
 
-- `sadamuz_0.2.0_x64-setup.exe` — установщик (NSIS, текущий пользователь);
+- `sadamuz_0.2.1_x64-setup.exe` — установщик (NSIS, текущий пользователь);
 - при необходимости — портативный `sadamuz.exe` (собирается рядом, но в установщик не входит).
 
 Требуется Windows 10/11 и WebView2 Runtime (в Windows 11 уже есть).
@@ -58,15 +58,18 @@ Tauri 2 · Rust · vanilla JS/HTML/CSS.
 ### Команда
 
 ```powershell
+git lfs install
 npm install
 npm run build
 ```
+
+`npm run build` сначала выполняет `scripts/check-build.mjs`: проверяет версии и что ffmpeg/yt-dlp — настоящие exe, а не LFS pointer.
 
 Первый релизный билд долгий (release-компиляция Rust). Артефакты:
 
 ```
 src-tauri/target/release/sadamuz.exe
-src-tauri/target/release/bundle/nsis/sadamuz_0.2.0_x64-setup.exe
+src-tauri/target/release/bundle/nsis/sadamuz_0.2.1_x64-setup.exe
 ```
 
 Если `tauri build` пишет `program not found` про `cargo metadata`, добавьте Rust в PATH на текущую сессию:
@@ -88,15 +91,15 @@ npm run build
 
 ## Релиз на GitHub
 
-1. Версия уже поднята до **0.2.0** в `package.json`, `src-tauri/Cargo.toml` и `src-tauri/tauri.conf.json`.
+1. Версия уже поднята до **0.2.1** в `package.json`, `src-tauri/Cargo.toml` и `src-tauri/tauri.conf.json`.
 2. Соберите: `npm run build`.
-3. Создайте тег и релиз, например `v0.2.0`.
+3. Создайте тег и релиз, например `v0.2.1`.
 4. Загрузите в assets:
-   - `src-tauri/target/release/bundle/nsis/sadamuz_0.2.0_x64-setup.exe` (обязательно);
+   - `src-tauri/target/release/bundle/nsis/sadamuz_0.2.1_x64-setup.exe` (обязательно);
    - при желании `sadamuz.exe` (портативный, с оговоркой про ffmpeg/yt-dlp).
 5. Не загружайте папку `target` целиком — только эти файлы.
 
-Автообновление в 0.2.0 не подключено: релизы публикуются вручную.
+Автообновление в 0.2.1 не подключено: релизы публикуются вручную.
 
 ## Проверки
 
@@ -105,7 +108,7 @@ npm test
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```
 
-Ожидание: 32 invoke-команды, 91 id из JS, 94 id в HTML; 15 Rust-тестов.
+Ожидание: 33 invoke-команды, 92 id из JS, 95 id в HTML; 15 Rust-тестов.
 
 ## Настройки и данные
 

@@ -88,6 +88,9 @@ pub async fn get_track_bytes(url: &str) -> Result<Vec<u8>, String> {
 }
 
 fn get_track_bytes_blocking(url: &str) -> Result<Vec<u8>, String> {
+    if url.trim_start().starts_with('-') {
+        return Err("Некорректная ссылка на трек".to_string());
+    }
     let temp_path = std::env::temp_dir().join(format!(
         "sadamuz_yt_{}_{}.mp3",
         std::process::id(),
@@ -121,6 +124,7 @@ fn get_track_bytes_blocking(url: &str) -> Result<Vec<u8>, String> {
         "10",
         "--retries",
         "10",
+        "--",
         url,
     ]);
     hide_console(&mut cmd);

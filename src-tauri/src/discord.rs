@@ -43,6 +43,13 @@ pub fn update(
 
     let client = guard.as_mut().ok_or("Discord: клиент не создан")?;
 
+    if title.trim().is_empty() {
+        client
+            .clear_activity()
+            .map_err(|e| format!("Discord: не удалось очистить статус: {}", e))?;
+        return Ok(());
+    }
+
     let details = trim(title, 120);
     let artist = trim(artist, 120);
 

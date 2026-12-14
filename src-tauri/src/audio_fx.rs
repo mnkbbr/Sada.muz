@@ -237,7 +237,7 @@ impl<S: Source<Item = f32>> Iterator for TapSource<S> {
         let sample = self.input.next()?;
 
         if self.index % self.channels == 0 {
-            if let Ok(mut buffer) = self.buffer.lock() {
+            if let Ok(mut buffer) = self.buffer.try_lock() {
                 buffer.push_back(sample);
                 while buffer.len() > 4096 {
                     buffer.pop_front();

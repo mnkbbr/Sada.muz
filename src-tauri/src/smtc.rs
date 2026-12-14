@@ -107,7 +107,9 @@ mod platform {
         };
         let controls = &controls.0;
 
-        let status = if playing {
+        let status = if !playing && title.is_empty() && artist.is_empty() {
+            MediaPlaybackStatus::Stopped
+        } else if playing {
             MediaPlaybackStatus::Playing
         } else {
             MediaPlaybackStatus::Paused
@@ -132,7 +134,7 @@ mod platform {
 
             let _ = timeline.SetStartTime(to_ticks(0.0));
             let _ = timeline.SetEndTime(to_ticks(duration));
-            let _ = timeline.SetPosition(to_ticks(position));
+            let _ = timeline.SetPosition(to_ticks(position.min(duration.max(0.0))));
             let _ = controls.UpdateTimelineProperties(&timeline);
         }
 
