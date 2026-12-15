@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::Value;
@@ -79,15 +80,15 @@ fn search_tracks_blocking(query: &str) -> Result<Vec<serde_json::Value>, String>
     Ok(results)
 }
 
-// Скачивание аудио через yt-dlp
-pub async fn get_track_bytes(url: &str) -> Result<Vec<u8>, String> {
+// Скачивание аудио через yt-dlp в temp-файл
+pub async fn get_track_file(url: &str) -> Result<PathBuf, String> {
     let url = url.to_string();
-    tokio::task::spawn_blocking(move || get_track_bytes_blocking(&url))
+    tokio::task::spawn_blocking(move || get_track_file_blocking(&url))
         .await
         .map_err(|e| format!("Ошибка загрузки: {}", e))?
 }
 
-fn get_track_bytes_blocking(url: &str) -> Result<Vec<u8>, String> {
+fn get_track_file_blocking(url: &str) -> Result<PathBuf, String> {
     if url.trim_start().starts_with('-') {
         return Err("Некорректная ссылка на трек".to_string());
     }
@@ -139,8 +140,5 @@ fn get_track_bytes_blocking(url: &str) -> Result<Vec<u8>, String> {
         return Err(format!("yt-dlp download error: {}", err));
     }
 
-    let bytes = std::fs::read(&temp_path).map_err(|e| format!("Ошибка чтения файла: {}", e))?;
-    let _ = std::fs::remove_file(&temp_path);
-
-    Ok(bytes)
+    Ok(temp_path)
 }

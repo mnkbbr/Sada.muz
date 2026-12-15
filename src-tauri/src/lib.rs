@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 use yamuse::Client;
 use settings::{Settings, load_settings_from_file, save_settings_to_file};
 use tauri::{Emitter, Manager};
@@ -27,6 +28,7 @@ use tauri::tray::TrayIconBuilder;
 
 #[derive(Clone)]
 enum StoredSource {
+    #[allow(dead_code)]
     Bytes(Arc<[u8]>),
     File(PathBuf),
 }
@@ -340,24 +342,38 @@ async fn play_audius_track(track_id: String, title: String, is_permanent: bool, 
 
     let stream_url = providers::audius::get_stream_url(&track_id, &api_key).await?;
     let client = reqwest::Client::new();
-    let bytes = client.get(&stream_url)
+    let mut response = client.get(&stream_url)
         .header("User-Agent", "Mozilla/5.0")
         .send().await.map_err(|e| e.to_string())?
-        .error_for_status().map_err(|e| e.to_string())?
-        .bytes().await.map_err(|e| e.to_string())?
-        .to_vec();
+        .error_for_status().map_err(|e| e.to_string())?;
+
+    let temp_path = std::env::temp_dir().join(format!(
+        "sadamuz_audius_{}_{}.mp3",
+        std::process::id(),
+        providers::unique_suffix()
+    ));
+    let mut file = tokio::fs::File::create(&temp_path)
+        .await
+        .map_err(|e| format!("Ошибка создания temp-файла: {}", e))?;
+    while let Some(chunk) = response.chunk().await.map_err(|e| format!("Ошибка чтения ответа: {}", e))? {
+        file.write_all(&chunk)
+            .await
+            .map_err(|e| format!("Ошибка записи temp-файла: {}", e))?;
+    }
+    file.flush().await.map_err(|e| format!("Ошибка записи temp-файла: {}", e))?;
 
     if !is_latest_request(&state, request_id) {
+        let _ = std::fs::remove_file(&temp_path);
         return Ok("Отменено".to_string());
     }
 
-    let cached_path = media_lib::save_bytes_to_cache(&bytes, &track_id, "audius", &media_dir, is_permanent).ok();
+    let cached_path = media_lib::save_file_to_cache(&temp_path, &track_id, "audius", &media_dir, is_permanent).ok();
     if !is_latest_request(&state, request_id) {
         return Ok("Отменено".to_string());
     }
     let source = cached_path
         .map(|path| StoredSource::File(PathBuf::from(path)))
-        .unwrap_or_else(|| StoredSource::Bytes(Arc::from(bytes)));
+        .unwrap_or_else(|| StoredSource::File(temp_path));
     state.audio_tx.send(AudioCommand::Play(source)).map_err(|e| e.to_string())?;
     Ok("Играет Audius трек (скачан)".to_string())
 }
@@ -401,19 +417,20 @@ async fn play_yandex_track(track_id: String, title: String, is_permanent: bool, 
         let guard = state.ym_client.lock().map_err(|e| e.to_string())?;
         guard.as_ref().ok_or("Токен Яндекса не установлен")?.clone()
     };
-    let bytes = providers::yandex::get_track_bytes(&client, &track_id, lossless).await?;
+    let temp_path = providers::yandex::get_track_file(&client, &track_id, lossless).await?;
 
     if !is_latest_request(&state, request_id) {
+        let _ = std::fs::remove_file(&temp_path);
         return Ok("Отменено".to_string());
     }
 
-    let cached_path = media_lib::save_bytes_to_cache(&bytes, &cache_id, "yandex", &media_dir, is_permanent).ok();
+    let cached_path = media_lib::save_file_to_cache(&temp_path, &cache_id, "yandex", &media_dir, is_permanent).ok();
     if !is_latest_request(&state, request_id) {
         return Ok("Отменено".to_string());
     }
     let source = cached_path
         .map(|path| StoredSource::File(PathBuf::from(path)))
-        .unwrap_or_else(|| StoredSource::Bytes(Arc::from(bytes)));
+        .unwrap_or_else(|| StoredSource::File(temp_path));
     state.audio_tx.send(AudioCommand::Play(source)).map_err(|e| e.to_string())?;
     Ok("Играет Яндекс трек (скачан)".to_string())
 }
@@ -443,19 +460,20 @@ async fn play_soundcloud_track(track_id: String, title: String, is_permanent: bo
         return play_local_file(path.to_string_lossy().to_string(), Some(request_id), state).await;
     }
 
-    let bytes = providers::soundcloud::get_track_bytes(&track_id).await?;
+    let temp_path = providers::soundcloud::get_track_file(&track_id).await?;
 
     if !is_latest_request(&state, request_id) {
+        let _ = std::fs::remove_file(&temp_path);
         return Ok("Отменено".to_string());
     }
 
-    let cached_path = media_lib::save_bytes_to_cache(&bytes, &track_id, "soundcloud", &media_dir, is_permanent).ok();
+    let cached_path = media_lib::save_file_to_cache(&temp_path, &track_id, "soundcloud", &media_dir, is_permanent).ok();
     if !is_latest_request(&state, request_id) {
         return Ok("Отменено".to_string());
     }
     let source = cached_path
         .map(|path| StoredSource::File(PathBuf::from(path)))
-        .unwrap_or_else(|| StoredSource::Bytes(Arc::from(bytes)));
+        .unwrap_or_else(|| StoredSource::File(temp_path));
     state.audio_tx.send(AudioCommand::Play(source)).map_err(|e| e.to_string())?;
     Ok("Играет SoundCloud трек (скачан)".to_string())
 }
@@ -508,19 +526,20 @@ async fn play_youtube_track(track_id: String, title: String, is_permanent: bool,
         return play_local_file(path.to_string_lossy().to_string(), Some(request_id), state).await;
     }
 
-    let bytes = providers::youtube::get_track_bytes(&track_id).await?;
+    let temp_path = providers::youtube::get_track_file(&track_id).await?;
 
     if !is_latest_request(&state, request_id) {
+        let _ = std::fs::remove_file(&temp_path);
         return Ok("Отменено".to_string());
     }
 
-    let cached_path = media_lib::save_bytes_to_cache(&bytes, &track_id, "youtube", &media_dir, is_permanent).ok();
+    let cached_path = media_lib::save_file_to_cache(&temp_path, &track_id, "youtube", &media_dir, is_permanent).ok();
     if !is_latest_request(&state, request_id) {
         return Ok("Отменено".to_string());
     }
     let source = cached_path
         .map(|path| StoredSource::File(PathBuf::from(path)))
-        .unwrap_or_else(|| StoredSource::Bytes(Arc::from(bytes)));
+        .unwrap_or_else(|| StoredSource::File(temp_path));
     state.audio_tx.send(AudioCommand::Play(source)).map_err(|e| e.to_string())?;
     Ok("Играет YouTube трек (скачан)".to_string())
 }
@@ -568,13 +587,45 @@ fn set_volume(volume: f32, state: tauri::State<AppState>) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn load_settings(state: tauri::State<'_, AppState>) -> Result<Settings, String> {
+fn load_settings(state: tauri::State<'_, AppState>) -> Result<serde_json::Value, String> {
     let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
-    Ok(settings)
+    let has_token_yandex = !settings.token_yandex.is_empty();
+    let has_token_audius = !settings.token_audius.is_empty();
+    let mut value = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
+    value["token_yandex"] = serde_json::json!("");
+    value["token_audius"] = serde_json::json!("");
+    value["has_token_yandex"] = serde_json::json!(has_token_yandex);
+    value["has_token_audius"] = serde_json::json!(has_token_audius);
+    Ok(value)
 }
 
 #[tauri::command]
-fn save_settings(new_settings: Settings, state: tauri::State<'_, AppState>) -> Result<(), String> {
+fn save_settings(
+    mut new_settings: Settings,
+    token_yandex: Option<String>,
+    token_audius: Option<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let replace_yandex = token_yandex.is_some();
+    let replace_audius = token_audius.is_some();
+
+    if let Some(token) = token_yandex {
+        new_settings.token_yandex = token;
+    }
+    if let Some(token) = token_audius {
+        new_settings.token_audius = token;
+    }
+
+    if !replace_yandex || !replace_audius {
+        let existing = state.settings.lock().map_err(|e| e.to_string())?.clone();
+        if !replace_yandex {
+            new_settings.token_yandex = existing.token_yandex;
+        }
+        if !replace_audius {
+            new_settings.token_audius = existing.token_audius;
+        }
+    }
+
     if new_settings.eq_bands.iter().any(|band| !band.is_finite()) {
         return Err("Некорректные значения эквалайзера".to_string());
     }
@@ -673,6 +724,11 @@ fn update_smtc(
         let _ = smtc::update(&title, &artist, playing, position, duration);
     })
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn smtc_error() -> Option<String> {
+    smtc::last_error()
 }
 
 #[tauri::command]
@@ -1056,6 +1112,7 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 if let Err(err) = smtc::init(&window, app.handle().clone()) {
                     eprintln!("Rust: SMTC недоступен: {}", err);
+                    smtc::set_error(&err);
                 }
 
                 let window_clone = window.clone();
@@ -1106,7 +1163,7 @@ pub fn run() {
             media_lib::get_local_tracks,
             play_local_file, get_local_duration, search_all,
             get_lyrics, update_smtc,
-            update_discord, get_spectrum, set_audio_fx, set_media_active,
+            update_discord, get_spectrum, set_audio_fx, set_media_active, smtc_error,
             make_cache_permanent, revert_cache_to_temp,
             play_youtube_track, search_youtube,
             import_soundcloud_playlist,

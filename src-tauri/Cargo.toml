@@ -1,6 +1,6 @@
 [package]
 name = "sadamuz"
-version = "0.2.1"
+version = "0.2.2"
 description = "Sada.muz — музыкальный плеер для Windows"
 authors = ["sovan"]
 edition = "2021" # <-- Сменил с 2024 на стабильную 2021
@@ -21,7 +21,7 @@ yamuse = "0.3"
 base64 = "0.22"
 
 # --- НОВЫЕ ЗАВИСИМОСТИ ---
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "io-util"] }
 reqwest = { version = "0.12", features = ["json", "stream"] } # HTTP-клиент
 rodio = { version = "0.22", features = ["symphonia-mp3", "symphonia-wav", "symphonia-flac"] }
 crossbeam-channel = "0.5"
@@ -52,5 +52,5 @@ windows = { version = "0.62", features = [
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+panic = "unwind"
 strip = true

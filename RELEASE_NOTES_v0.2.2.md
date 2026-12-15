@@ -1,6 +1,6 @@
-# Sada.muz 0.2.1
+# Sada.muz 0.2.2
 
-Исправляющий релиз после аудита 0.2.0.
+Патч-релиз 0.2.2 после 0.2.1: исправления после аудита и финальная полировка.
 
 ## Исправлено
 
@@ -21,7 +21,12 @@
 - Импорт SoundCloud больше не блокирует tokio worker.
 - Улучшены клавиатурная навигация, ARIA, focus-ring, Escape/focus-trap в модалках, контраст и адаптивная вёрстка.
 - Кнопка сохранения настроек перенесена вниз; убраны оставшиеся emoji/текстовые иконки.
-- Версия 0.2.1.
+- Локальные и скачанные треки воспроизводятся с диска, без чтения всего файла в RAM.
+- Токены больше не отправляются в webview; поля показывают только факт наличия.
+- Discord IPC подключается с таймаутом 2 секунды и не чаще раза в 30 секунд.
+- Ошибка SMTC показывается в UI.
+- Убраны лишние search-команды из capability, `panic = "unwind"`.
+- Версия 0.2.2.
 
 ## Сборка
 
@@ -34,15 +39,15 @@ npm run build
 
 ```
 src-tauri/target/release/sadamuz.exe
-src-tauri/target/release/bundle/nsis/sadamuz_0.2.1_x64-setup.exe
+src-tauri/target/release/bundle/nsis/sadamuz_0.2.2_x64-setup.exe
 ```
 
-Для GitHub Release загружайте `sadamuz_0.2.1_x64-setup.exe`; портативный `sadamuz.exe` — опционально.
+Для GitHub Release загружайте `sadamuz_0.2.2_x64-setup.exe`; портативный `sadamuz.exe` — опционально.
 
 ## Проверки
 
 - `cargo test --manifest-path src-tauri/Cargo.toml --lib` — 15 тестов.
-- `npm test` — 33 invoke-команды, 92 id из JS, 95 id в HTML.
+- `npm test` — 34 invoke-команды, 92 id из JS, 95 id в HTML.
 
 ## Известные ограничения
 

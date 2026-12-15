@@ -1,6 +1,8 @@
 //! Windows System Media Transport Controls (SMTC) — системный оверлей
 //! «сейчас играет» и аппаратные медиа-клавиши.
 
+use std::sync::{Mutex, OnceLock};
+
 #[cfg(windows)]
 mod platform {
     use std::sync::{Mutex, OnceLock};
@@ -140,6 +142,22 @@ mod platform {
 
         Ok(())
     }
+}
+
+static LAST_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+pub fn set_error(error: &str) {
+    let slot = LAST_ERROR.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some(error.to_string());
+    }
+}
+
+pub fn last_error() -> Option<String> {
+    LAST_ERROR
+        .get()
+        .and_then(|slot| slot.lock().ok())
+        .and_then(|guard| guard.clone())
 }
 
 #[cfg(windows)]

@@ -1,4 +1,7 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
+
+use tokio::io::AsyncWriteExt;
 
 use yamuse::download::Downloader;
 use yamuse::models::Track;
@@ -172,11 +175,11 @@ pub async fn get_playlist_tracks(
     Ok(tracks.iter().map(track_to_json).collect())
 }
 
-pub async fn get_track_bytes(
+pub async fn get_track_file(
     client: &Client,
     track_id: &str,
     lossless: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<PathBuf, String> {
     println!(
         "Rust (yandex): Пытаюсь скачать трек ID: {} (lossless={})",
         track_id, lossless
@@ -207,20 +210,30 @@ pub async fn get_track_bytes(
             .await
             .map_err(|e| format!("Ошибка получения прямой ссылки: {}", e))?;
 
-        let bytes = reqwest::Client::new()
+        let temp_path = std::env::temp_dir().join(format!(
+            "sadamuz_track_{}_{}.mp3",
+            id,
+            super::unique_suffix()
+        ));
+        let mut response = reqwest::Client::new()
             .get(&url)
             .header("User-Agent", "Mozilla/5.0")
             .send()
             .await
             .map_err(|e| format!("Ошибка скачивания: {}", e))?
             .error_for_status()
-            .map_err(|e| format!("Ошибка скачивания: {}", e))?
-            .bytes()
-            .await
-            .map_err(|e| format!("Ошибка чтения ответа: {}", e))?
-            .to_vec();
+            .map_err(|e| format!("Ошибка скачивания: {}", e))?;
 
-        return Ok(bytes);
+        let mut file = tokio::fs::File::create(&temp_path)
+            .await
+            .map_err(|e| format!("Ошибка создания temp-файла: {}", e))?;
+        while let Some(chunk) = response.chunk().await.map_err(|e| format!("Ошибка чтения ответа: {}", e))? {
+            file.write_all(&chunk)
+                .await
+                .map_err(|e| format!("Ошибка записи temp-файла: {}", e))?;
+        }
+        file.flush().await.map_err(|e| format!("Ошибка записи temp-файла: {}", e))?;
+        return Ok(temp_path);
     }
 
     let info = client
@@ -244,10 +257,7 @@ pub async fn get_track_bytes(
         return Err(format!("Ошибка скачивания: {}", error));
     }
 
-    let bytes = std::fs::read(&temp_path).map_err(|e| format!("Ошибка чтения файла: {}", e))?;
-    let _ = std::fs::remove_file(&temp_path);
-
-    Ok(bytes)
+    Ok(temp_path)
 }
 
 #[cfg(test)]

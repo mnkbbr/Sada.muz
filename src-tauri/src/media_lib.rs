@@ -373,6 +373,7 @@ pub fn find_cached_track(media_lib_dir: &str, source: &str, track_id: &str, is_p
     None
 }
 
+#[allow(dead_code)]
 pub fn save_bytes_to_cache(bytes: &[u8], track_id: &str, source: &str, media_lib_dir: &str, is_permanent: bool) -> Result<String, String> {
     if bytes.is_empty() {
         return Err("Провайдер вернул пустой ответ".to_string());
@@ -411,6 +412,49 @@ pub fn save_bytes_to_cache(bytes: &[u8], track_id: &str, source: &str, media_lib
 
     enforce_cache_limit(media_lib_dir);
 
+    Ok(final_path.to_string_lossy().to_string())
+}
+
+pub fn save_file_to_cache(
+    temp_path: &Path,
+    track_id: &str,
+    source: &str,
+    media_lib_dir: &str,
+    is_permanent: bool,
+) -> Result<String, String> {
+    let source_file = std::fs::File::open(temp_path)
+        .map_err(|e| format!("Не удалось открыть temp-файл: {}", e))?;
+    if Decoder::new(BufReader::new(source_file)).is_err() {
+        return Err("Провайдер вернул не аудио".to_string());
+    }
+
+    let prefix = if is_permanent { "perm" } else { "temp" };
+    let final_path = cache_file_path(media_lib_dir, prefix, source, track_id);
+
+    if is_valid_cache_file(&final_path) {
+        let _ = fs::remove_file(temp_path);
+        return Ok(final_path.to_string_lossy().to_string());
+    }
+
+    let part_path = final_path.with_extension(format!(
+        "part-{}",
+        crate::providers::unique_suffix()
+    ));
+
+    if fs::rename(temp_path, &part_path).is_err() {
+        fs::copy(temp_path, &part_path).map_err(|e| format!("Ошибка копирования в кэш: {}", e))?;
+        let _ = fs::remove_file(temp_path);
+    }
+
+    if final_path.exists() {
+        let _ = fs::remove_file(&final_path);
+    }
+    fs::rename(&part_path, &final_path).map_err(|e| {
+        let _ = fs::remove_file(&part_path);
+        format!("Ошибка сохранения файла: {}", e)
+    })?;
+
+    enforce_cache_limit(media_lib_dir);
     Ok(final_path.to_string_lossy().to_string())
 }
 

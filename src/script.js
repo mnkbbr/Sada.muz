@@ -260,8 +260,18 @@ document.addEventListener('DOMContentLoaded', () => {
             const mediaLibInput = document.getElementById('media-lib-path');
 
             if (mediaLibInput) mediaLibInput.value = currentSettings.media_lib_dir || '';
-            if (tokenYandex) tokenYandex.value = currentSettings.token_yandex || '';
-            if (tokenAudius) tokenAudius.value = currentSettings.token_audius || '';
+            if (tokenYandex) {
+                tokenYandex.value = '';
+                tokenYandex.placeholder = currentSettings.has_token_yandex
+                    ? 'Токен сохранён (оставьте пустым)'
+                    : 'Вставьте токен...';
+            }
+            if (tokenAudius) {
+                tokenAudius.value = '';
+                tokenAudius.placeholder = currentSettings.has_token_audius
+                    ? 'API Key сохранён (оставьте пустым)'
+                    : 'Вставьте API Key...';
+            }
 
             const losslessToggle = document.getElementById('yandex-lossless');
             if (losslessToggle) losslessToggle.checked = currentSettings.yandex_lossless ?? false;
@@ -327,9 +337,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? false
                 : (document.getElementById('eq-enabled')?.checked ?? false);
 
+            const tokenYandexValue = document.getElementById('token-yandex')?.value?.trim() || '';
+            const tokenAudiusValue = document.getElementById('token-audius')?.value?.trim() || '';
+
             const settings = {
-                token_yandex: document.getElementById('token-yandex')?.value || '',
-                token_audius: document.getElementById('token-audius')?.value || '',
+                token_yandex: '',
+                token_audius: '',
                 filter_yandex: document.querySelector('.platform-filter[value="yandex"]')?.checked ?? true,
                 filter_soundcloud: document.querySelector('.platform-filter[value="soundcloud"]')?.checked ?? true,
                 filter_audius: document.querySelector('.platform-filter[value="audius"]')?.checked ?? true,
@@ -348,8 +361,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 media_lib_dir: mediaLibDir,
             };
             
-            await invoke('save_settings', { newSettings: settings });
-            currentSettings = { ...settings };
+            await invoke('save_settings', {
+                newSettings: settings,
+                tokenYandex: tokenYandexValue || null,
+                tokenAudius: tokenAudiusValue || null
+            });
+            const tokenYandexInput = document.getElementById('token-yandex');
+            const tokenAudiusInput = document.getElementById('token-audius');
+            if (tokenYandexInput) {
+                tokenYandexInput.value = '';
+                tokenYandexInput.placeholder = tokenYandexValue || currentSettings?.has_token_yandex
+                    ? 'Токен сохранён (оставьте пустым)'
+                    : 'Вставьте токен...';
+            }
+            if (tokenAudiusInput) {
+                tokenAudiusInput.value = '';
+                tokenAudiusInput.placeholder = tokenAudiusValue || currentSettings?.has_token_audius
+                    ? 'API Key сохранён (оставьте пустым)'
+                    : 'Вставьте API Key...';
+            }
+            currentSettings = {
+                ...settings,
+                has_token_yandex: Boolean(tokenYandexValue || currentSettings?.has_token_yandex),
+                has_token_audius: Boolean(tokenAudiusValue || currentSettings?.has_token_audius)
+            };
             if (!settings.discord_presence) {
                 invoke('update_discord', {
                     title: '',
@@ -2694,6 +2729,12 @@ document.addEventListener('DOMContentLoaded', () => {
     renderQueue();
     renderSearchHistory();
     refreshCache();
+
+    invoke('smtc_error').then(error => {
+        if (error) {
+            showAlert(`Системный оверлей Windows недоступен: ${error}`, "SMTC");
+        }
+    }).catch(() => {});
 
     setTimeout(() => {
         if (currentSettings) {

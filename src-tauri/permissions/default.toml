@@ -114,6 +114,11 @@ description = "Allow set_audio_fx"
 commands.allow = ["set_audio_fx"]
 
 [[permission]]
+identifier = "allow-smtc-error"
+description = "Allow smtc_error"
+commands.allow = ["smtc_error"]
+
+[[permission]]
 identifier = "allow-set-media-active"
 description = "Allow set_media_active"
 commands.allow = ["set_media_active"]
